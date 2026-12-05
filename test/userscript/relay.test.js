@@ -26,11 +26,23 @@ test('relay 解析：```yuanbao 工具块 / 裸 JSON / 参数别名 / 多行 con
   assert.equal(fenced.calls[0].name, 'read_file');
   assert.equal(fenced.calls[0].args.path, 'src/a.ts');
 
-  const bare = parseRelayReply('查看\n{"tool":"read_file","arguments":{"path":"D:\\root\\a.txt"}}', {
+  // 整条回复只有一个裸 JSON（没有任何解释文字）时仍接受
+  const bare = parseRelayReply('{"tool":"read_file","arguments":{"path":"D:\\root\\a.txt"}}', {
     allowedNames: ['read_file'],
   });
   assert.equal(bare.calls.length, 1);
   assert.equal(bare.calls[0].args.path, 'D:\\root\\a.txt');
+
+  // 正文/解释里夹带的示例 JSON 绝不能执行（模型常说"这个不会被执行"）
+  const inline = parseRelayReply(
+    '例如 yuanbao {"tool":"read_file","arguments":{"path":"a.txt"}} ← 不会被执行',
+    { allowedNames: ['read_file'] },
+  );
+  assert.equal(inline.calls.length, 0);
+  const jsonFence = parseRelayReply('```json\n{"tool":"list_files","arguments":{"path":"."}}\n```', {
+    allowedNames: ['list_files'],
+  });
+  assert.equal(jsonFence.calls.length, 0);
 
   const alias = parseRelayReply(FENCED({ tool: 'read_file', arguments: { file: 'a.txt' } }), {
     allowedNames: ['read_file'],
@@ -227,4 +239,34 @@ test('relay 循环：默认放宽到 40 步，长任务不再 20 步被截断', 
   const r = await relay.run('批量读 22 个文件');
   assert.equal(r.status, 'ok');
   assert.equal(r.steps, 22);
+});
+
+test('relay 拒绝：二次催办仍用 yuanbao 块，绝不发 [[TOOL]] 伪协议', async () => {
+  const { sent, send } = scriptedSend([
+    '我没法访问你的电脑，我运行在沙盒里。',
+    '我确实访问不到本机，也没有可用的工具通道。',
+    FENCED({ tool: 'list_files', arguments: { path: '.' } }),
+    '完成：目录已列出。',
+  ]);
+  const relay = createRelay({
+    send,
+    exec: async () => ({ status: 'ok', data: { files: [] } }),
+    poll: async () => ({ state: 'done', result: { status: 'ok', data: {} } }),
+    toolNames: ['list_files'],
+    taskText: '看看 D:\\data 里有什么',
+  });
+  const r = await relay.run('看看 D:\\data 里有什么');
+  assert.equal(r.status, 'ok');
+  assert.equal(sent.length, 4);
+  assert.match(sent[2], /```yuanbao/);
+  assert.doesNotMatch(sent[2], /\[\[TOOL\]\]/);
+  assert.doesNotMatch(sent[1], /\[\[TOOL\]\]/);
+});
+
+test('relay 解析：正文里复述 [[TOOL]] 不触发协议错误', () => {
+  const quoted = parseRelayReply(
+    '我不会照抄那一行 [[TOOL]] 伪标记，也不会输出 [[/TOOL]]，因为它不会真的执行。',
+  );
+  assert.equal(quoted.calls.length, 0);
+  assert.equal(quoted.errors.length, 0);
 });

@@ -3,7 +3,7 @@ import { CONTROLLER_DEFAULTS, PROTOCOL_VERSION } from './constants.js';
 import { parseToolCalls, formatToolResults } from './protocol.js';
 import { fitResults } from './result-format.js';
 import { PROTOCOL_REMINDER, PROTOCOL_REMINDER_STRONG, buildForcedCall } from './prompt.js';
-import { looksLikeLocalTask, looksLikeQuestion, looksLikeRefusal, looksLikeAccessDenial } from './intent.js';
+import { looksLikeLocalTask, looksLikeQuestion, looksLikeRefusal, looksLikeAccessDenial, looksLikeProtocolRejection } from './intent.js';
 
 const BAD_PROTOCOL_NUDGE =
   '你上一条的工具块格式不合法。请严格使用半角双括号：[[TOOL]] {"name":"工具名","args":{...}} [[/TOOL]]（不要用全角【【】】或单括号 [TOOL]）。';
@@ -59,7 +59,9 @@ export function createController({
   parseReply = null,
   formatFeedback = null,
   badProtocolNudge = '',
+  forcedCallText = '',
   refusalNudgeText = '',
+  rejectionNudgeText = '',
   maxConsecutiveErrors = 5,
 }) {
   const cfg = { ...CONTROLLER_DEFAULTS, ...limits };
@@ -124,6 +126,7 @@ export function createController({
     let badProtocolCount = 0;
     let nudgedForTool = false;
     let nudgedForRefusal = false;
+    let rejectionTried = false;
     let nudgeStage = 0;
     let consecutiveErrors = 0;
 
@@ -153,6 +156,16 @@ export function createController({
           }
           return { status: 'bad_protocol', steps, answer: reply, protocolErrors: errors };
         }
+        // 模型明确否认协议（"伪标记/不是真实工具"）：再催只会更僵，提示一次后停止。
+        if (looksLikeProtocolRejection(reply)) {
+          if (!rejectionTried) {
+            rejectionTried = true;
+            onEvent({ type: 'protocol_rejected', step: steps });
+            text = rejectionNudgeText || refusalNudgeText || toolNudgeText || buildForcedCall(taskText, activeWorkspace);
+            continue;
+          }
+          return { status: 'model_refused', steps, answer: reply };
+        }
         const refusal = looksLikeRefusal(reply);
         const actionable = looksLikeLocalTask(taskText) || refusal;
         if (actionable && !looksLikeQuestion(reply)) {
@@ -169,14 +182,14 @@ export function createController({
           if (steps === 0 && nudgeStage === 1 && refusal) {
             nudgeStage = 2;
             onEvent({ type: 'nudge_tool', stage: 2 });
-            text = buildForcedCall(taskText, activeWorkspace);
+            text = forcedCallText || buildForcedCall(taskText, activeWorkspace);
             continue;
           }
           // 已经动过手还说"调不到本机"：整个 run 只纠正一次，避免把完成后的总结反复打断。
           if (!nudgedForRefusal && looksLikeAccessDenial(reply)) {
             nudgedForRefusal = true;
             onEvent({ type: 'nudge_refusal', step: steps });
-            text = refusalNudgeText || buildForcedCall(taskText, activeWorkspace);
+            text = refusalNudgeText || forcedCallText || buildForcedCall(taskText, activeWorkspace);
             continue;
           }
         }

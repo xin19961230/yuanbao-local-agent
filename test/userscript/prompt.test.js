@@ -72,9 +72,9 @@ test('prompt v5 catalog：每轮都带工具名，且不像完整协议那样被
   assert.ok(catalog.length < buildRelayPrompt(tools, {}).length);
 });
 
-test('prompt v5：拒答纠正文案点名真实工具', () => {
+test('prompt v5：拒答纠正文案点名真实工具，并说明执行在用户侧', () => {
   const nudge = buildRelayRefusalNudge(['run_shell', 'git']);
-  assert.match(nudge, /访问不到本机/);
+  assert.match(nudge, /不需要自己访问我的电脑/);
   assert.match(nudge, /run_shell \/ git/);
   assert.match(nudge, /yuanbao/);
 });

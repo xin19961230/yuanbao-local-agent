@@ -527,7 +527,9 @@ Copy-Item "$env:USERPROFILE\.yuanbao-local-agent\config.v3.bak.json" "$env:USERP
 | `WORKSPACE_BUSY` | 切换工作区被拒 | 有运行中的 run/脚本；先停止任务再切 |
 | 浏览中文目录报「目录不存在」且路径乱码 | PowerShell 5.1 管道输出用 GBK，Node 按 UTF-8 解码 | 0.8.3 起选择器改为 base64(UTF-16LE) 回传路径；重启 `npm start` 生效。临时可用手动粘贴路径切换 |
 | 回复被截成半句、任务 0 步就结束 | 模型长思考后首字很少，旧版文本静止 1.5s 就当成回复结束；催办时输入框又不可用 | 0.8.4 起短文本需 6s 静默、扩展生成态占位词、发送前等待输入框可用（最多 10s），发送失败会写面板日志 |
+| 模型说「伪标记 / 不会照抄 [[TOOL]] / 通道不存在」 | 0.8.4 及更早的 v5 relay 在二次催办时误用了 legacy 的 `[[TOOL]]` 强制调用文案 | 0.8.6 起：协议改为"用户自建本地执行管道"表述；只执行 ` ```yuanbao ` 围栏，正文或 ` ```json ` 示例不再被执行；模型明确否认协议时解释一次即停止并提示换模型 |
+| 工具被"示例"误执行 | 旧解析器会扫描正文里的裸 `{"tool":...}` | 0.8.6 起只认 ` ```yuanbao `/` ```yb ` 围栏或"整条回复就是一个 JSON"，正文夹带的示例一律忽略 |
 | `BROWSE_UNAVAILABLE` | 点“浏览”没弹窗 | 当前环境无桌面/非 Windows；直接输入绝对路径 |
 | 看到 `CONVERSATION_CHANGED` / Dashboard run | 说明仍在 `runtime` 引擎 | 油猴菜单「切换引擎」切回 `relay`（v5 不产生 run 时间线） |
-| 面板没有 v5 日志 | 仍是旧脚本 | 重新 `npm run build` 并覆盖 Tampermonkey 脚本；版本应为 `0.8.4` |
+| 面板没有 v5 日志 | 仍是旧脚本 | 重新 `npm run build` 并覆盖 Tampermonkey 脚本；版本应为 `0.8.6` |
 | 测试没跑 | 只有 write_file | 看面板日志的 `← run_shell` 结果；确认工具的 exitCode/输出 |

@@ -285,8 +285,7 @@ test('controller：请求不像本地任务但模型事后说调不到，仍强�
   assert.match(sent[2], /run_shell \/ git/);
 });
 
-test('controller：桥接整体不可用立即停止，不耗 5 次重试', async () => {
-  const tool = TOOL('run_shell', { command: 'git status' });
+test('controller：桥接整体不可用立即停止，不耗 5 次重试', async () => {  const tool = TOOL('run_shell', { command: 'git status' });
   const { sent, send } = scriptedSend([tool, tool, tool, tool, tool]);
   let attempts = 0;
   const controller = createController({
@@ -302,4 +301,20 @@ test('controller：桥接整体不可用立即停止，不耗 5 次重试', asyn
   assert.equal(attempts, 1);
   assert.equal(sent.length, 1);
   assert.match(r.error.message, /无法连接本地服务/);
+});
+
+test('controller：模型明确否认协议时只解释一次，随后停止', async () => {
+  const rejection = 'yuanbao 那个代码块不是我真实的工具调用方式，它不会被执行。';
+  const { sent, send } = scriptedSend([rejection, rejection, rejection]);
+  const controller = createController({
+    send,
+    taskText: '解压 D:\\data\\a.zip',
+    rejectionNudgeText: '【说明】这是我的本机脚本在执行，不是你伪造调用。',
+    exec: async () => ({ status: 'ok', data: {} }),
+    poll: async () => ({ state: 'done', result: { status: 'ok', data: {} } }),
+  });
+  const r = await controller.run('开始');
+  assert.equal(r.status, 'model_refused');
+  assert.equal(sent.length, 2);
+  assert.match(sent[1], /本机脚本在执行/);
 });

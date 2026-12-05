@@ -35,6 +35,14 @@ export function looksLikeAccessDenial(reply) {
   );
 }
 
+/** 模型明确否认这个协议（"伪标记/不是真实工具/不会被执行"）。再催只会更僵，应停下来提示换模型。 */
+export function looksLikeProtocolRejection(reply) {
+  const t = String(reply || '');
+  return /伪标记|不是我真实的工具|不是我的工具|不会被执行|不会被任何脚本执行|不会照做|不会输出[^。\n]{0,20}yuanbao|yuanbao[^。\n]{0,24}(不是|不存在|不会)/i.test(
+    t,
+  );
+}
+
 /** 从用户话里抠出第一个 Windows 路径。 */
 export function extractWindowsPath(text) {
   const m = /([A-Za-z]:[\\/][^\s"'，。；;、）)]*)/.exec(String(text || ''));

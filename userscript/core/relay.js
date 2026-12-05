@@ -2,8 +2,8 @@
 // 模型在回复里写 ```yuanbao {"tool":"...","arguments":{...}}```，页面直接调本机 /exec，
 // 再把结果作为下一条用户消息自动回填；没有 Runtime Driver / conversationKey / 计划门禁。
 import { createController } from './controller.js';
-import { parseToolCalls, parseJsonToolCalls, normalizeToolBrackets, wireStringify } from './protocol.js';
-import { buildRelayRefusalNudge } from './prompt.js';
+import { parseToolCalls, parseJsonToolCalls, normalizeToolBrackets, wireStringify, stripToolBlocks } from './protocol.js';
+import { buildRelayRefusalNudge, buildRelayForcedCall, buildRelayRejectionNudge } from './prompt.js';
 
 const ARG_ALIASES = {
   file: 'path',
@@ -38,7 +38,11 @@ export function normalizeRelayCall(call) {
 /** v5 解析：容错全角/单括号；旧 [[TOOL]] HEREDOC 兼容；普通 JSON 块允许一轮多个。 */
 export function parseRelayReply(text, { allowedNames = [] } = {}) {
   const cleaned = normalizeToolBrackets(text);
-  const legacy = parseToolCalls(cleaned, { allowedNames });
+  // 旧 [[TOOL]] 只在"整条回复就是这个块"时执行；正文里复述示例不能真的跑掉。
+  const hasLegacy = /\[\[\s*\/?\s*TOOL\s*\]\]/i.test(cleaned);
+  const legacy = hasLegacy && stripToolBlocks(cleaned).length < 20
+    ? parseToolCalls(cleaned, { allowedNames })
+    : { calls: [], errors: [] };
   if (legacy.calls.some((c) => c.heredoc)) {
     return { calls: legacy.calls.map(normalizeRelayCall), errors: legacy.errors };
   }
@@ -49,7 +53,9 @@ export function parseRelayReply(text, { allowedNames = [] } = {}) {
   if (legacy.calls.length) {
     return { calls: legacy.calls.map(normalizeRelayCall), errors: legacy.errors };
   }
-  return { calls: [], errors: legacy.errors.length ? legacy.errors : json.errors };
+  // v5 只认 ```yuanbao / 裸 JSON。正文里复述 [[TOOL]] 不应报协议错误，
+  // 否则会发"格式不合法"提醒，反而强化模型"这是伪造标记"的判断。
+  return { calls: [], errors: json.errors };
 }
 
 /** 本地结果暂存：大结果给 result_id，模型用 read_result 分段取回。 */
@@ -162,6 +168,8 @@ export function createRelay(opts) {
     formatFeedback: (results) => formatRelayFeedback(results, { spool }),
     exec: relayExec,
     badProtocolNudge: RELAY_BAD_PROTOCOL_NUDGE,
+    forcedCallText: rest.forcedCallText || buildRelayForcedCall(rest.activeWorkspace || ''),
     refusalNudgeText: rest.refusalNudgeText || buildRelayRefusalNudge(toolNames),
+    rejectionNudgeText: rest.rejectionNudgeText || buildRelayRejectionNudge(),
   });
 }

@@ -748,6 +748,8 @@ async function startAgent(explicitText, opts = {}) {
           log('模型只聊天没动手，已催它调用工具');
         } else if (ev.type === 'nudge_refusal') {
           log('模型声称访问不到本机，已强制纠正一次（附工具名）');
+        } else if (ev.type === 'protocol_rejected') {
+          log('模型把协议当成伪造调用，已解释一次；再拒绝将停止');
         } else if (ev.type === 'bridge_down') {
           log(`本地桥接不可用：${ev.error?.message || ev.error?.code || '未知'}（已立即停止）`);
         } else if (ev.type === 'bad_protocol') {
@@ -769,12 +771,16 @@ async function startAgent(explicitText, opts = {}) {
     if (result.status === 'bridge_down') {
       log(`本地桥接不可用：${result.error?.message || ''}；修复 npm start / token 后点「继续上一次任务」`);
     }
+    if (result.status === 'model_refused') {
+      log('模型拒绝本地执行协议（认为代码块是伪标记）：请换一个模型或新开对话后重试');
+    }
     const resumable = ['max_steps', 'run_timeout', 'tool_errors', 'bridge_down'].includes(result.status);
     resumableRun = resumable ? request : null;
     panel && panel.setResumable(resumable);
     panel && panel.setPendingApproval(null);
     cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
-    status(resumable ? '需继续' : '待命', resumable ? undefined : true);
+    const refused = result.status === 'model_refused';
+    status(resumable ? '需继续' : refused ? '模型拒绝' : '待命', resumable || refused ? undefined : true);
   } catch (err) {
     log(`错误：${err.message}`);
     status('出错', false);

@@ -342,8 +342,10 @@ function extractJsonCandidates(rawText) {
 }
 
 /**
- * v5 专用候选提取：只收「```yuanbao 等工具围栏」或「块内含 "tool" 键」的代码块，
- * 避免把正文里解释用的 ```json / `{"name":...}` 示例误判成工具调用。
+ * v5 专用候选提取：只认显式 ```yuanbao / ```yb 围栏。
+ * 绝不扫描正文里的裸 {"tool":...}：模型经常在解释"这个不会被执行"时贴示例，
+ * 旧逻辑会把这种示例真的执行掉，既违背模型意图也污染对话。
+ * 仅当整条回复就是一个 JSON 对象（没有任何解释文字）时才接受裸 JSON。
  */
 function extractRelayJsonCandidates(rawText) {
   const out = [];
@@ -351,15 +353,10 @@ function extractRelayJsonCandidates(rawText) {
   let m;
   while ((m = fence.exec(rawText))) {
     const tag = String(m[1] || '').toLowerCase();
-    const body = m[2].trim();
-    if (['yuanbao', 'yb', 'nexus', 'mcp', 'tool'].includes(tag) || /"tool"\s*:/.test(body)) {
-      out.push(body);
-    }
+    if (tag === 'yuanbao' || tag === 'yb') out.push(m[2].trim());
   }
   const t = String(rawText || '').trim();
-  if (/^\{\s*"(?:tool|name)"\s*:/.test(t)) out.push(t);
-  const idx = t.search(/\{\s*"tool"\s*:/);
-  if (idx >= 0) out.push(t.slice(idx));
+  if (/^\{\s*"tool"\s*:[\s\S]*\}$/.test(t)) out.push(t);
   return out;
 }
 

@@ -1,0 +1,43 @@
+{
+  "name": "yuanbao-local-agent",
+  "version": "0.8.0",
+  "private": true,
+  "type": "module",
+  "description": "Yuanbao web + local machine bridge: userscript relay agent (v5) + 127.0.0.1 tool service",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "init": "node bridge/cli.js init",
+    "start": "node bridge/cli.js serve",
+    "tools": "node bridge/cli.js tools",
+    "workspaces": "node bridge/cli.js workspaces",
+    "rotate-token": "node bridge/cli.js rotate-token",
+    "restore": "node bridge/cli.js restore",
+    "probe": "node bridge/cli.js probe",
+    "probe:page": "node tools/probe-page.js",
+    "smoke:page": "node tools/smoke-real-page.js",
+    "smoke:driver": "node tools/smoke-driver-page.js",
+    "build": "node scripts/build.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:server": "node --test \"test/server/*.test.js\"",
+    "test:tools": "node --test \"test/tools/*.test.js\"",
+    "test:risk": "node --test \"test/risk/*.test.js\"",
+    "test:runtime": "node --test \"test/runtime/*.test.js\"",
+    "test:userscript": "node --test \"test/userscript/*.test.js\"",
+    "test:security": "node --test \"test/security/*.test.js\"",
+    "test:e2e": "node --test \"test/e2e/*.test.js\"",
+    "smoke": "node bridge/cli.js smoke"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2",
+    "quill": "^2.0.3"
+  },
+  "dependencies": {
+    "@vscode/ripgrep": "^1.18.0",
+    "diff": "^9.0.0",
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^2.4.5"
+  }
+}

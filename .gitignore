@@ -1,0 +1,9 @@
+node_modules/
+userscript/dist/
+probe-yuanbao.png
+*.log
+.screenshots/
+
+# 本地验证临时目录
+_yba_verify/
+

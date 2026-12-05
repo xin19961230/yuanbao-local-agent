@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>元宝本地 Agent · Runtime</title>
+<link rel="stylesheet" href="/ui/style.css" />
+</head>
+<body>
+<header>
+  <h1>元宝本地 Agent · Runtime</h1>
+  <input id="token" type="password" placeholder="粘贴 config.json 里的 token" />
+  <span id="status">未连接</span>
+</header>
+<main>
+  <section>
+    <h2>运行</h2>
+    <div class="toolbar">
+      <input id="goal" placeholder="任务目标，例如：修复登录 500 并跑测试" />
+      <select id="mode">
+        <option value="default">default</option>
+        <option value="acceptEdits">acceptEdits</option>
+        <option value="plan">plan</option>
+        <option value="bypass">bypass</option>
+      </select>
+      <button id="start">启动</button>
+    </div>
+    <div id="start-hint"></div>
+    <div id="runs"></div>
+  </section>
+  <section>
+    <h2>时间线</h2>
+    <div class="toolbar">
+      <button id="stop">停止</button>
+      <button id="resume">恢复</button>
+      <button id="handover">交接并新开对话</button>
+    </div>
+    <div id="timeline"></div>
+  </section>
+  <section>
+    <h2>计划</h2>
+    <div id="plan"></div>
+    <h2>改动文件</h2>
+    <div id="files"></div>
+    <h2>审批 / 问题</h2>
+    <div id="pending"></div>
+  </section>
+</main>
+<script src="/ui/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "url": "https://yuanbao.tencent.com/chat/naQivTmsDa",
+  "title": "元宝-腾讯旗下全能AI助手",
+  "at": "2026-12-03T22:52:00+08:00",
+  "note": "未登录状态实测；消息气泡需登录后才有，故 bubble 选择器在此快照中命中 0",
+  "selectors": {
+    "#search-bar .ql-editor": 1,
+    ".chat-input-editor .ql-editor": 0,
+    "#yuanbao-send-btn": 1,
+    "[class*=\"SendButton_sendButton\"]": 1,
+    ".icon-send": 0,
+    ".agent-chat__bubble__content": 0,
+    "div[contenteditable=\"true\"]": 1,
+    "textarea": 0
+  },
+  "candidates": [
+    {
+      "tag": "DIV",
+      "cls": "ql-editor ql-blank",
+      "placeholder": "Send Message",
+      "width": 878
+    }
+  ],
+  "sendCandidates": [
+    {
+      "tag": "DIV",
+      "id": "yuanbao-send-btn",
+      "cls": "SendButton_sendButton__g3Lcb SendButton_disabled__v1PnQ SendButton_sendNot__sUMPk"
+    }
+  ],
+  "inputChain": [
+    "DIV.ql-editor.ql-blank",
+    "DIV.chat-command-editor-specail InputTextArea_hightLightTextAreaNew__aKxTD ql-container",
+    "DIV#search-bar"
+  ],
+  "bodyText": "Yuanbao / New Chat / AI Creation / Group / Not logged in / Hi~ 我是元宝"
+}

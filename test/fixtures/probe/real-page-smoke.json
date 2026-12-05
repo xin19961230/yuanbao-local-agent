@@ -1,0 +1,198 @@
+{
+  "url": "https://yuanbao.tencent.com/chat/naQivTmsDa",
+  "at": "2026-12-05T12:27:16.238Z",
+  "ok": true,
+  "probe": {
+    "url": "https://yuanbao.tencent.com/chat/naQivTmsDa",
+    "running": false,
+    "tokenConfigured": false,
+    "captureMode": "unknown",
+    "captureArmed": false,
+    "captureProven": null,
+    "captureInstalled": {
+      "fetch": true,
+      "xhr": true,
+      "eventSource": true,
+      "websocket": true
+    },
+    "lastSseChunks": 0,
+    "lastSseChars": 0,
+    "recentRequests": [
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect/pv?originFrom=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2FnaQivTmsDa&sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a4",
+        "t": 1796473652438
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc652331c86eab80&from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2F",
+        "t": 1796473652441
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2FnaQivTmsDa&sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc6523",
+        "t": 1796473652593
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc652331c86eab80&from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2F",
+        "t": 1796473652597
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc652331c86eab80&from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2F",
+        "t": 1796473652599
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc652331c86eab80&from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2F",
+        "t": 1796473652600
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2FnaQivTmsDa&sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc6523",
+        "t": 1796473652601
+      },
+      {
+        "kind": "fetch",
+        "url": "https://otheve.beacon.qq.com/analytics/v2_upload?appkey=0AND05HGM55JG3O5",
+        "t": 1796473652625
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rdelivery.qq.com/v1/config/pull",
+        "t": 1796473652718
+      },
+      {
+        "kind": "fetch",
+        "url": "https://otheve.beacon.qq.com/analytics/v2_upload?appkey=0WEB05U9OEC1ZNRY",
+        "t": 1796473652741
+      },
+      {
+        "kind": "xhr",
+        "url": "https://browsertdidticket.m.qq.com/jprx/1941",
+        "t": 1796473653069
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2FnaQivTmsDa&sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc6523",
+        "t": 1796473653108
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc652331c86eab80&from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2F",
+        "t": 1796473653111
+      },
+      {
+        "kind": "xhr",
+        "url": "/api/v1/growth_channel/batch_query_trid_detail",
+        "t": 1796473653151
+      },
+      {
+        "kind": "xhr",
+        "url": "https://gatherer.m.qq.com/event/report",
+        "t": 1796473653552
+      },
+      {
+        "kind": "xhr",
+        "url": "https://gatherer.m.qq.com/event/report",
+        "t": 1796473653553
+      },
+      {
+        "kind": "xhr",
+        "url": "https://gatherer.m.qq.com/event/report",
+        "t": 1796473653555
+      },
+      {
+        "kind": "xhr",
+        "url": "/api/anon/login",
+        "t": 1796473653578
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc652331c86eab80&from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2F",
+        "t": 1796473653581
+      },
+      {
+        "kind": "xhr",
+        "url": "https://rumt-zh.com/collect?from=https%3A%2F%2Fyuanbao.tencent.com%2Fchat%2FnaQivTmsDa&sampled=1&id=XVoqetglrG1Z3Rkl1X&uin=no-auth&version=2.96.0__76914464-modern&aid=41019f47-b0a9-4810-8f03-d21e344119d8&env=production&platform=3&netType=4&vp=1440 * 900&sr=1440 * 900&sessionId=30fe96b2420a44b8bc6523",
+        "t": 1796473653582
+      }
+    ],
+    "recentLogs": [],
+    "lastSend": null,
+    "lastSelfTest": null,
+    "lastBubbles": [],
+    "lastConversation": null,
+    "generating": false,
+    "agentMode": "always",
+    "workspace": {
+      "activeWorkspace": "",
+      "workspaceEpoch": 1
+    },
+    "selectors": {
+      "input": {
+        "primary": "#search-bar .ql-editor",
+        "hits": 1,
+        "sample": "DIV"
+      },
+      "send": {
+        "primary": "#yuanbao-send-btn",
+        "hits": 1,
+        "sample": "DIV"
+      },
+      "bubble": {
+        "primary": ".agent-chat__bubble__content",
+        "hits": 0
+      },
+      "thinkingContainer": {
+        "primary": "[class*=\"think\" i]",
+        "hits": 1,
+        "sample": "BUTTON"
+      },
+      "stop": {
+        "primary": ".icon-stop",
+        "hits": 0
+      },
+      "newChat": {
+        "primary": ".yb-new-chat-entry__item",
+        "hits": 1,
+        "sample": "DIV"
+      },
+      "sendDisabled": true
+    },
+    "inputProbe": {
+      "readBackOk": true
+    }
+  },
+  "errors": [
+    "console: Failed to load resource: the server responded with a status of 401 ()",
+    "console: Failed to load resource: the server responded with a status of 401 ()",
+    "console: Permissions policy violation: unload is not allowed in this document.",
+    "console: Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "checks": {
+    "scriptLoaded": true,
+    "inputHit": true,
+    "sendHit": true,
+    "newChatHit": true,
+    "captureInstalled": true,
+    "noScriptError": true
+  },
+  "state": {
+    "engine": "relay",
+    "driverActive": false,
+    "driverRunId": "",
+    "driverId": "",
+    "agentSessionId": "as_j0fys7p8",
+    "captureMode": "unknown",
+    "chunks": 0,
+    "chars": 0,
+    "running": false
+  },
+  "notes": {
+    "bubbleHits": 0,
+    "bubbleNote": "未登录时没有消息气泡，命中 0 属预期",
+    "pageErrors": 4
+  }
+}

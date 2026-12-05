@@ -5,7 +5,7 @@
 - **目标平台**：Windows 10/11 + Chrome/Edge + Tampermonkey + Node ≥ 22（开发/测试用 24）
 - **入口约束**：唯一入口仍是腾讯元宝网页版（`yuanbao.tencent.com`）；不接入第三方 function calling / Agent 服务
 - **场景优先级**：代码开发与工程调试 > 系统与命令行自动化 > 通用文件整理与文档处理
-- **前序文档**：[RFC-0001 v3.2](./rfc_0001_yuanbao_local_agent_v3.md)（已落地）
+- **前序文档**：[RFC-0001 v3.2](./RFC-0001-yuanbao-local-agent.md)（已落地）
 - **评审记录**：[r1 评审报告](./reviews/RFC-0002-r1.md)、[r2 评审报告](./reviews/RFC-0002-r2.md)、[r3 评审报告](./reviews/RFC-0002-r3.md)（PASS，P0=0）
 - **本文件性质**：实现方案（RFC），不是使用手册；所有"必须"均为可测试的强制要求
 

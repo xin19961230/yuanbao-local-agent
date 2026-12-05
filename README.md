@@ -1,11 +1,13 @@
 # 元宝本地 Agent（v5 页面直连中继）
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE) [![Platform](https://img.shields.io/badge/platform-Windows-blue)](#) [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](package.json)
+
 让腾讯元宝网页版（`yuanbao.tencent.com`）像本地 Coding Agent 一样工作：在元宝输入框用中文下指令，油猴接管发送；模型在回复里写 ` ```yuanbao ` 工具块，脚本直接调用本机 `127.0.0.1:8765` 的工具，并把结果自动回填成下一条消息，循环直到任务完成。
 
 - **默认引擎 v5 relay**：照 `examples/webagent` 的成熟模式实现（代码块工具调用 + 结果自动回填 + 循环/失败熔断），不依赖 Runtime Driver，没有 `conversationKey`、没有计划门禁。
 - **可选引擎 runtime**：v4 的本机 Runtime 状态机（Dashboard、计划、检查点、恢复），保留用于长任务与可观测场景。
 - **可选引擎 legacy**：v3 的 `[[TOOL]]` 页面内循环。
-- **协议**：v5 见本文 §1；v4 设计见 [docs/RFC-0002-yuanbao-agent-runtime-v4.md](docs/RFC-0002-yuanbao-agent-runtime-v4.md)；v3 见 [docs/rfc_0001_yuanbao_local_agent_v3.md](docs/rfc_0001_yuanbao_local_agent_v3.md)
+- **协议**：v5 见本文 §1；v4 设计见 [docs/RFC-0002-yuanbao-agent-runtime-v4.md](docs/RFC-0002-yuanbao-agent-runtime-v4.md)；v3 见 [docs/RFC-0001-yuanbao-local-agent.md](docs/RFC-0001-yuanbao-local-agent.md)
 - **平台**：Windows 10/11 + Chrome/Edge + Tampermonkey + Node ≥ 22（开发/测试用 24）
 - **入口约束**：唯一入口仍是元宝网页版；不接入第三方 function calling / Agent 服务
 
@@ -28,7 +30,11 @@ v5 relay 的一轮：
 油猴：看到没有工具块就停止
 ```
 
-熔断：连续同一工具同参数 3 次、连续工具失败 5 次、单次 20 步或 20 分钟即停；随时点面板「停止」。
+熔断：连续同一工具同参数 3 次、连续工具失败 5 次、单次 20 步（relay 为 40 步）或 20 分钟（油猴菜单可调）即停；随时点面板「停止」。
+
+协议注入：每轮都附带**精简工具清单**（工具名 + 一行说明）；新会话或距上次完整前言超过 45 分钟时注入完整前言。这样长对话上下文被截断后，模型也不会"忘记" `run_shell` / `git` / `run_script` 存在。
+
+若运行因 `max_steps` / `run_timeout` / `tool_errors` / 桥接掉线结束，面板会露出「继续上一次任务」，点击即重新注入协议续跑。
 
 > v4 的 runtime 引擎仍然可用（面板油猴菜单切换引擎），它提供 run 账本、`update_plan`、上下文压缩、检查点/回退和 Dashboard 时间线；这些能力 v5 不依赖。
 
@@ -510,13 +516,18 @@ Copy-Item "$env:USERPROFILE\.yuanbao-local-agent\config.v3.bak.json" "$env:USERP
 | 模型只聊天不动手 | 回复里没有 ` ```yuanbao ` 块 | 确认油猴菜单引擎是 `relay`；再发一句「请用 yuanbao 工具块调用 list_files 查看当前目录」 |
 | 回复「工具块格式不合法」 | 旧版把正文/代码示例里的 `"name"` 误判，或复用 `[[TOOL]]` 旧提示 | 0.5.1 已修：v5 专用提醒 + 全角/单括号自动归一化 + 代码示例不误判；更新 Tampermonkey 脚本即可 |
 | 大文件反复重读 | `read_file` 结果 2 万+ 字被截断 | 0.5.1 起大结果返回 `result_id` + 预览，模型用 `read_result` 分段取回；更新脚本即可 |
+| 模型说「调不到 run_shell / bridge 没回到工具里」 | 长对话上下文被截断，或个别工具返回 NOT_FOUND 后被误判成通道断开 | 0.8.1 起每轮注入工具清单、超 45 分钟重注入完整前言，并对该说法强制纠正一次；0.8.2 起失败回填会明确"单个失败 ≠ 通道断开"，`NOT_FOUND` 提示会要求先确认路径。仍出现就点面板「继续上一次任务」或新开对话 |
+| 刷新后要重新贴 token | 旧版 token 默认只存内存 | 0.8.1 起默认持久化；油猴菜单「切换 token 持久化」可关闭 |
+| 运行中断后想接着跑 | `max_steps` / `run_timeout` / 桥接掉线 | 面板「继续上一次任务」会重新注入协议后续跑；超时分钟数可在油猴菜单调整 |
 | 工具连续失败 | 面板连续 `← ... 失败` | 连续 5 次自动熔断；检查工作区路径、token、工具参数，修正后重发任务 |
 | `SCRIPT_TIMEOUT` | run_script 超过 timeout_ms | 拆分脚本或调大 `timeout_ms`（上限 300000）；面板 `↳ 脚本步骤` 可看卡在哪一步 |
 | `SCRIPT_RECURSION` | 脚本内又调 `run_script` | 把逻辑合并进当前脚本，不要嵌套 |
 | `SCRIPT_SPAWN_FAILED` | 脚本进程启动失败 | 看 `npm start` 窗口；确认 Node 可执行文件与临时目录权限 |
 | `HANDLE_EXPIRED` | `read_result` 找不到 `hnd_` 句柄 | 句柄只存在当前进程内且 30 分钟过期；重新运行原工具生成新句柄 |
 | `WORKSPACE_BUSY` | 切换工作区被拒 | 有运行中的 run/脚本；先停止任务再切 |
+| 浏览中文目录报「目录不存在」且路径乱码 | PowerShell 5.1 管道输出用 GBK，Node 按 UTF-8 解码 | 0.8.3 起选择器改为 base64(UTF-16LE) 回传路径；重启 `npm start` 生效。临时可用手动粘贴路径切换 |
+| 回复被截成半句、任务 0 步就结束 | 模型长思考后首字很少，旧版文本静止 1.5s 就当成回复结束；催办时输入框又不可用 | 0.8.4 起短文本需 6s 静默、扩展生成态占位词、发送前等待输入框可用（最多 10s），发送失败会写面板日志 |
 | `BROWSE_UNAVAILABLE` | 点“浏览”没弹窗 | 当前环境无桌面/非 Windows；直接输入绝对路径 |
 | 看到 `CONVERSATION_CHANGED` / Dashboard run | 说明仍在 `runtime` 引擎 | 油猴菜单「切换引擎」切回 `relay`（v5 不产生 run 时间线） |
-| 面板没有 v5 日志 | 仍是旧脚本 | 重新 `npm run build` 并覆盖 Tampermonkey 脚本；版本应为 `0.5.0` |
+| 面板没有 v5 日志 | 仍是旧脚本 | 重新 `npm run build` 并覆盖 Tampermonkey 脚本；版本应为 `0.8.4` |
 | 测试没跑 | 只有 write_file | 看面板日志的 `← run_shell` 结果；确认工具的 exitCode/输出 |

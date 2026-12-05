@@ -1,0 +1,10 @@
+﻿# 文本统一 LF，避免 Windows 下 CRLF 抖动
+* text=auto eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.user.js text eol=lf
+# 二进制显式声明
+*.png binary
+*.docx binary
+*.pdf binary

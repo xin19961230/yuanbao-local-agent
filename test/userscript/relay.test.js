@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRelay, parseRelayReply, formatRelayFeedback, normalizeRelayCall } from '../../userscript/core/relay.js';
+import { createRelay, parseRelayReply, formatRelayFeedback, normalizeRelayCall, FAILURE_NOTE } from '../../userscript/core/relay.js';
 import { buildRelayPrompt } from '../../userscript/core/prompt.js';
 
 const FENCED = (obj) => '我先执行一步。\n```yuanbao\n' + JSON.stringify(obj) + '\n```';
@@ -80,6 +80,10 @@ test('relay 结果回填：成功带 JSON 与完成引导，失败带 code/hint'
   assert.match(bad, /read_file · 失败/);
   assert.match(bad, /NOT_FOUND/);
   assert.match(bad, /检查路径/);
+  // 单次失败不能被模型解释成"桥接断了"，否则会回"访问不到本机"并停下
+  assert.match(bad, /不代表本机通道断开/);
+  assert.match(bad, /访问不到本机/);
+  assert.ok(bad.includes(FAILURE_NOTE));
 
   const scriptBad = formatRelayFeedback([
     {
@@ -206,4 +210,21 @@ test('relay 大结果：给 result_id + 预览，read_result 可分段取回', a
   assert.match(env.hint, /read_result/);
   assert.match(sent[2], /【工具结果】read_result · 成功/);
   assert.match(sent[2], /"next":4000/);
+});
+
+test('relay 循环：默认放宽到 40 步，长任务不再 20 步被截断', async () => {
+  const replies = Array.from({ length: 22 }, (_, i) =>
+    FENCED({ tool: 'read_file', arguments: { path: `src/f${i}.ts` } }),
+  );
+  replies.push('完成：22 个文件都已检查。');
+  const { send } = scriptedSend(replies);
+  const relay = createRelay({
+    send,
+    exec: async () => ({ status: 'ok', data: { content: 'x' } }),
+    poll: async () => ({ state: 'done', result: { status: 'ok', data: {} } }),
+    toolNames: ['read_file'],
+  });
+  const r = await relay.run('批量读 22 个文件');
+  assert.equal(r.status, 'ok');
+  assert.equal(r.steps, 22);
 });

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { ToolError } from './tools/common.js';
 import { configPath, saveConfig } from './config.js';
+import { buildBrowseScript, decodePowerShellPath } from './workspace.js';
 
 const execFileP = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -371,27 +372,14 @@ export function createServer({
               },
             });
           }
-          const script = `
-Add-Type -AssemblyName System.Windows.Forms
-$d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = '选择元宝本地 Agent 工作区'
-$d.ShowNewFolderButton = $true
-$f = New-Object System.Windows.Forms.Form
-$f.TopMost = $true
-$f.ShowInTaskbar = $false
-$f.WindowState = 'Minimized'
-$f.Show()
-$r = $d.ShowDialog($f)
-$f.Close()
-if ($r -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
-`;
+          const script = buildBrowseScript();
           try {
             const { stdout } = await execFileP(
               cfg?.shell?.powershellBin || 'powershell.exe',
               ['-NoProfile', '-STA', '-EncodedCommand', encodePowerShell(script)],
               { timeout: 120000, windowsHide: true, maxBuffer: 64 * 1024 },
             );
-            const selected = String(stdout || '').trim();
+            const selected = decodePowerShellPath(stdout);
             if (!selected) return sendJson(res, 200, { canceled: true });
             let st;
             try {

@@ -68,6 +68,16 @@ test('domToText：保留块级换行与普通 #text 内换行，并移除思考�
   assert.match(out, /\[\[TOOL\]\] \{"name":"edit_file".*\}\n\[\[OLD\]\]\nconst x = 1;\nconst y = 2;\n\[\[NEW\]\]\nconst x = 10;\n\[\[\/TOOL\]\]/);
 });
 
+test('dom-adapter：生成态占位文案不会被当成完整回复', () => {
+  const dom = createDomAdapter({ doc: { querySelector: () => null, querySelectorAll: () => [] } });
+  for (const s of ['正在思考…', '生成中', '思考中…', '深度思考', 'thinking...']) {
+    assert.equal(dom.looksLikePlaceholder(s), true, s);
+  }
+  for (const s of ['好的，我来帮你整理学习表。', '```yuanbao\n{"tool":"list_files"}```']) {
+    assert.equal(dom.looksLikePlaceholder(s), false, s);
+  }
+});
+
 test('dom-adapter：isOwnMessage 严格锚定且 hasFullProtocol 对齐 v3 前言', () => {
   const dom = createDomAdapter({ doc: { querySelector: () => null, querySelectorAll: () => [] } });
   assert.equal(dom.isOwnMessage('【本地开发与终端 Agent 协议 v3】\n...'), true);
@@ -78,5 +88,8 @@ test('dom-adapter：isOwnMessage 严格锚定且 hasFullProtocol 对齐 v3 前�
   // v4：所有 Runtime 下行消息带 YBA 信封，必须识别为自家消息
   assert.equal(dom.isOwnMessage('[[YBA:r_1:0:prompt]]\n【元宝本地 Agent · Runtime v4】'), true);
   assert.equal(dom.isOwnMessage('[[YBA:r_1:2:result]]\n[[TOOL_RESULT:abc123]] {...} [[/TOOL_RESULT:abc123]]'), true);
+  // v5：完整协议与每轮 catalg 清单都属自家消息
+  assert.equal(dom.isOwnMessage('【本地 Agent 协议 v5】\n你已连接到我本机（Windows）...\n可用工具：'), true);
+  assert.equal(dom.isOwnMessage('【本地 Agent 协议 v5 · 工具清单】\n当前工作区：E:\\ws'), true);
   assert.equal(dom.isOwnMessage('模型正常答复，没有信封'), false);
 });

@@ -315,10 +315,23 @@ export function createDomAdapter({ doc = document, overrides = {} } = {}) {
     });
   }
 
+  /** 生成过程中输入框可能短暂不可用，等一会儿再填，避免直接失败。 */
+  async function waitInput(ms = 10000) {
+    const t0 = Date.now();
+    for (;;) {
+      if (inputEl()) return true;
+      if (Date.now() - t0 >= ms) return false;
+      await sleep(250);
+    }
+  }
+
   async function sendMessage(text) {
     const n0 = bubbleCount();
     const baseline = lastReplyText();
     const attempts = [];
+    if (!(await waitInput())) {
+      throw new Error('输入框暂不可用（模型可能仍在生成），请等回复结束后重试');
+    }
     const filled = setInput(text);
     await sleep(120);
 
@@ -373,9 +386,26 @@ export function createDomAdapter({ doc = document, overrides = {} } = {}) {
 
   function isGenerating() {
     try {
-      const cands = [...doc.querySelectorAll('button, [role="button"], [class*="stop"], [class*="Stop"]')];
-      return cands.some((el) => {
+      const cands = [
+        ...doc.querySelectorAll(
+          'button, [role="button"], [class*="stop"], [class*="Stop"], [aria-label*="停止"], [title*="停止"]',
+        ),
+      ];
+      const stopVisible = cands.some((el) => {
         if (!hasStopLabel(el)) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      if (stopVisible) return true;
+
+      // 有的版本不渲染停止按钮：用最后一条 AI 气泡里的流式标记兜底。
+      const bubbles = bubbleEls();
+      const last = bubbles[bubbles.length - 1];
+      if (!last || isOwnMessage(textOf(last))) return false;
+      const markers = [
+        ...last.querySelectorAll('[class*="loading" i], [class*="typing" i], [class*="streaming" i], [class*="cursor" i]'),
+      ];
+      return markers.some((el) => {
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
       });
@@ -405,6 +435,7 @@ export function createDomAdapter({ doc = document, overrides = {} } = {}) {
     if (!s) return true;
     if (s.length > 40) return false;
     if (/^(正在|请稍候|加载中)/.test(s)) return true;
+    if (/^(生成中|思考中|分析中|深度思考|处理中)[.…\s]*$/.test(s)) return true;
     return /^(thinking|searching|generating)[.…\s]*$/i.test(s);
   }
 
@@ -446,7 +477,10 @@ export function createDomAdapter({ doc = document, overrides = {} } = {}) {
         lastChange = Date.now();
         continue;
       }
-      const need = text.length > 1500 ? Math.max(settleMs, 2000) : settleMs;
+      // 短文本（5~40 字）很可能是"刚开始输出"或思考态残留，不能按 1.5s 就收工；
+      // 否则会把回复截成半句，触发多余的催办甚至把 run 结束掉。
+      const short = text.length < 40 && !text.includes('```');
+      const need = short ? Math.max(settleMs, 6000) : text.length > 1500 ? Math.max(settleMs, 2000) : settleMs;
       if (Date.now() - lastChange >= need && !isGenerating()) return text;
     }
     return last;
@@ -463,11 +497,15 @@ export function createDomAdapter({ doc = document, overrides = {} } = {}) {
     });
   }
 
+  // 只认"完整协议"气泡（含工具清单正文），且只在最近 24 条内找。
+  // 不能匹配"本地 Agent 协议 v5"字样：catalog 提醒也带这个串，会把检测永久锁成已注入。
   function hasRelayProtocol() {
-    return bubbleEls().some((el) => {
-      const t = textOf(el);
-      return isOwnMessage(t) && /本地 Agent 协议 v5/.test(t);
-    });
+    return bubbleEls()
+      .slice(-24)
+      .some((el) => {
+        const t = textOf(el);
+        return isOwnMessage(t) && /【本地 Agent 协议 v5】/.test(t) && /可用工具/.test(t);
+      });
   }
 
   function probe() {

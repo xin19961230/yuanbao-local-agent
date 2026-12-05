@@ -6,7 +6,7 @@ import { fail, parentHint, resolveToolPath, statSafe } from './common.js';
 export const runScript = {
   name: 'run_script',
   risk: 'exec',
-  description: '执行 Node 脚本；脚本内用 await yba.call(name, args) 调用本机工具，适合多步工作流',
+  description: '执行 Node 脚本；脚本内用 await yba.call(name, args) 调用本机工具，cwd 即工作区（相对路径以 cwd 为准，不要用 __dirname）',
   digestHint: '多步工作流：脚本内 yba.call 调工具',
   capabilities: { exec: true, fsRead: true, fsWrite: true },
   params: { script: 'string', cwd: 'string?', timeout_ms: 'number?', description: 'string?' },

@@ -17,7 +17,10 @@ export function fail(code, message, hint) {
 
 export function parentHint(absPath) {
   const parent = path.dirname(absPath);
-  return `父目录：${parent}；可以先 list_files 列出父目录确认实际路径（只读场景允许尝试一次）`;
+  return (
+    `父目录：${parent}；可以先用 list_files / glob_files 确认实际路径（只读场景允许尝试一次）。` +
+    '如果本 run 前面已经 move_file / delete_file 过该路径，请改用新路径，不要对旧路径重复操作。'
+  );
 }
 
 export function resolveToolPath(ctx, rawPath, opts = {}) {

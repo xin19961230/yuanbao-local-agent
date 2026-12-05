@@ -262,3 +262,44 @@ test('controller：首轮只聊天不动手 / 反问 / 闲聊 / 沙盒推脱强�
   assert.equal(r4.status, 'ok');
   assert.match(ref.sent[2], /强制调用/);
 });
+
+test('controller：请求不像本地任务但模型事后说调不到，仍强制纠正一次', async () => {
+  const tool = TOOL('run_shell', { command: 'git status' });
+  const { sent, send } = scriptedSend([
+    tool,
+    '这轮我仍然调不到本机的 run_shell / git（bridge 通道没回到我的工具里）。',
+    TOOL('read_file', { path: 'package.json' }),
+    '完成：已确认 git 状态。',
+  ]);
+  const controller = createController({
+    send,
+    taskText: '路径1，回复如下：MIT协议；只统一命名风格，合并',
+    refusalNudgeText: '【催办】通道可用，工具名：run_shell / git。',
+    exec: async () => ({ status: 'ok', data: { exitCode: 0 } }),
+    poll: async () => ({ state: 'done', result: { status: 'ok', data: {} } }),
+  });
+  const r = await controller.run('开始');
+  assert.equal(r.status, 'ok');
+  assert.equal(sent.length, 4);
+  assert.match(sent[2], /通道可用/);
+  assert.match(sent[2], /run_shell \/ git/);
+});
+
+test('controller：桥接整体不可用立即停止，不耗 5 次重试', async () => {
+  const tool = TOOL('run_shell', { command: 'git status' });
+  const { sent, send } = scriptedSend([tool, tool, tool, tool, tool]);
+  let attempts = 0;
+  const controller = createController({
+    send,
+    exec: async () => {
+      attempts++;
+      throw new Error('无法连接本地服务（127.0.0.1）');
+    },
+    poll: async () => ({ state: 'done', result: { status: 'ok', data: {} } }),
+  });
+  const r = await controller.run('跑一下 git status');
+  assert.equal(r.status, 'bridge_down');
+  assert.equal(attempts, 1);
+  assert.equal(sent.length, 1);
+  assert.match(r.error.message, /无法连接本地服务/);
+});

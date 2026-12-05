@@ -13,6 +13,7 @@ export function createPanel({
   onResetGrants,
   onRollback,
   onToggleRaw,
+  onResume,
 } = {}) {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;';
@@ -83,6 +84,9 @@ export function createPanel({
           <button class="primary" data-start>发送当前输入</button>
           <button class="danger" data-stop>紧急停止</button>
         </div>
+        <div class="row" data-resume-row style="display:none">
+          <button class="ok" data-resume>继续上一次任务</button>
+        </div>
         <div class="row">
           <button data-probe>诊断</button>
           <button data-copy>复制诊断 JSON</button>
@@ -119,6 +123,8 @@ export function createPanel({
   const btnSess = root.querySelector('[data-allow-session]');
   const btnDeny = root.querySelector('[data-deny]');
   const btnUndo = root.querySelector('[data-undo]');
+  const resumeRow = root.querySelector('[data-resume-row]');
+  const btnResume = root.querySelector('[data-resume]');
   const chkRaw = root.querySelector('[data-raw]');
 
   let currentRiskMode = 'full';
@@ -217,6 +223,10 @@ export function createPanel({
 
   root.querySelector('[data-start]').addEventListener('click', () => onStart && onStart());
   root.querySelector('[data-stop]').addEventListener('click', () => onStop && onStop());
+  btnResume.addEventListener('click', (e) => {
+    if (!e.isTrusted) return;
+    if (onResume) onResume();
+  });
   root.querySelector('[data-probe]').addEventListener('click', () => onProbe && onProbe());
   root.querySelector('[data-copy]').addEventListener('click', () => onCopyProbe && onCopyProbe());
   root.querySelector('[data-selftest]').addEventListener('click', () => onSelfTest && onSelfTest());
@@ -269,6 +279,12 @@ export function createPanel({
     btnUndo.disabled = !lastSnapshotId;
   }
 
+  /** 运行因 max_steps / run_timeout / tool_errors / bridge_down 中断时，露出"继续"入口。 */
+  function setResumable(ok) {
+    resumeRow.style.display = ok ? 'flex' : 'none';
+    if (ok) card.classList.add('open');
+  }
+
   function setPendingApproval(item) {
     if (delayTimer) {
       clearTimeout(delayTimer);
@@ -308,6 +324,7 @@ export function createPanel({
     setWorkspaces,
     setRiskMode,
     setLastSnapshot,
+    setResumable,
     setPendingApproval,
     getTail(n = 15) {
       return lines.slice(-n);

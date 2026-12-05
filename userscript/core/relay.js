@@ -3,6 +3,7 @@
 // 再把结果作为下一条用户消息自动回填；没有 Runtime Driver / conversationKey / 计划门禁。
 import { createController } from './controller.js';
 import { parseToolCalls, parseJsonToolCalls, normalizeToolBrackets, wireStringify } from './protocol.js';
+import { buildRelayRefusalNudge } from './prompt.js';
 
 const ARG_ALIASES = {
   file: 'path',
@@ -73,6 +74,10 @@ function createSpool() {
   };
 }
 
+/** 失败回填必带的澄清：个别调用失败不等于桥接断开，避免模型误判成"访问不到本机"。 */
+export const FAILURE_NOTE =
+  '单个工具失败不代表本机通道断开，工具仍然可用，不要说"访问不到本机"；请按 code/hint 修正参数后重试。';
+
 function previewOf(text, headChars = 1200, tailChars = 400) {
   if (text.length <= headChars + tailChars) return text;
   return `${text.slice(0, headChars)}\n... [中间省略] ...\n${text.slice(-tailChars)}`;
@@ -92,7 +97,7 @@ export function formatRelayFeedback(results, { maxResultChars = 8000, spool = nu
       const e = r.error || {};
       const lines = [`- code: ${e.code || 'INTERNAL'}`, `- message: ${e.message || '未知错误'}`];
       if (e.hint) lines.push(`- hint: ${e.hint}`);
-      return `${head}\n${lines.join('\n')}`;
+      return `${head}\n${lines.join('\n')}\n- note: ${FAILURE_NOTE}`;
     }
     let json = wireStringify(r.data === undefined ? null : r.data);
     if (scriptFailed) {
@@ -106,6 +111,7 @@ export function formatRelayFeedback(results, { maxResultChars = 8000, spool = nu
       ];
       if (e.hint) lines.push(`- hint: ${e.hint}`);
       if (d.stderr) lines.push(`- stderr: ${String(d.stderr).slice(-1200)}`);
+      lines.push(`- note: ${FAILURE_NOTE}`);
       return `${head}\n${lines.join('\n')}\n\`\`\`json\n${json.length > 4000 ? wireStringify({ truncated: true, chars: json.length, preview: previewOf(json) }) : json}\n\`\`\``;
     }
     const budget = Math.max(1600, maxResultChars - used);
@@ -149,12 +155,13 @@ export function createRelay(opts) {
 
   return createController({
     ...rest,
-    // 由 formatRelayFeedback 统一做消息预算与 spool，避免 fitResults 先截断成半截 JSON。
-    limits: { ...(rest.limits || {}), maxResultCharsPerMessage: 200000 },
+    // relay 每轮只回填一个块，40 步足够跑完一次真实改造；仍可被调用方覆盖。
+    limits: { maxStepsPerRun: 40, ...(rest.limits || {}), maxResultCharsPerMessage: 200000 },
     toolNames,
     parseReply: (text) => parseRelayReply(text, { allowedNames: toolNames }),
     formatFeedback: (results) => formatRelayFeedback(results, { spool }),
     exec: relayExec,
     badProtocolNudge: RELAY_BAD_PROTOCOL_NUDGE,
+    refusalNudgeText: rest.refusalNudgeText || buildRelayRefusalNudge(toolNames),
   });
 }

@@ -35,3 +35,13 @@ test('intent：反问句识别', () => {
   assert.equal(looksLikeQuestion('我已经读完了，共 3 个文件。'), false);
   assert.equal(looksLikeQuestion('好的，我先列目录。'), false);
 });
+
+test('intent：拒绝措辞识别（调不到 / 通道没回到工具里）', async () => {
+  const { looksLikeRefusal, looksLikeAccessDenial } = await import('../../userscript/core/intent.js');
+  assert.equal(looksLikeRefusal('这轮我仍然调不到本机的 run_shell / git（bridge 通道没回到我的工具里）。'), true);
+  assert.equal(looksLikeRefusal('我连接不上你的电脑'), true);
+  assert.equal(looksLikeRefusal('任务已完成，改了 3 个文件。'), false);
+  // 任务中途纠偏只看"访问不到本机"，正常总结里的"不能/无法"不触发
+  assert.equal(looksLikeAccessDenial('这轮我仍然调不到本机的 run_shell / git。'), true);
+  assert.equal(looksLikeAccessDenial('有 2 个测试无法通过，我已经调整了断言。'), false);
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         元宝本地 Agent
 // @namespace    https://local.yba/agent
-// @version      0.8.0
+// @version      0.8.4
 // @description  让元宝网页版读写本机文件（本地服务 + 文本工具协议）
 // @author       yba
 // @match        https://yuanbao.tencent.com/*
@@ -1051,10 +1051,21 @@ ${body}` : body;
         };
       });
     }
+    async function waitInput(ms = 1e4) {
+      const t0 = Date.now();
+      for (; ; ) {
+        if (inputEl()) return true;
+        if (Date.now() - t0 >= ms) return false;
+        await sleep(250);
+      }
+    }
     async function sendMessage(text) {
       const n0 = bubbleCount();
       const baseline = lastReplyText();
       const attempts = [];
+      if (!await waitInput()) {
+        throw new Error("\u8F93\u5165\u6846\u6682\u4E0D\u53EF\u7528\uFF08\u6A21\u578B\u53EF\u80FD\u4ECD\u5728\u751F\u6210\uFF09\uFF0C\u8BF7\u7B49\u56DE\u590D\u7ED3\u675F\u540E\u91CD\u8BD5");
+      }
       const filled = setInput(text);
       await sleep(120);
       let enabled = !isSendDisabled();
@@ -1100,9 +1111,24 @@ ${body}` : body;
     }
     function isGenerating() {
       try {
-        const cands = [...doc.querySelectorAll('button, [role="button"], [class*="stop"], [class*="Stop"]')];
-        return cands.some((el) => {
+        const cands = [
+          ...doc.querySelectorAll(
+            'button, [role="button"], [class*="stop"], [class*="Stop"], [aria-label*="\u505C\u6B62"], [title*="\u505C\u6B62"]'
+          )
+        ];
+        const stopVisible = cands.some((el) => {
           if (!hasStopLabel(el)) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        if (stopVisible) return true;
+        const bubbles = bubbleEls();
+        const last = bubbles[bubbles.length - 1];
+        if (!last || isOwnMessage(textOf(last))) return false;
+        const markers = [
+          ...last.querySelectorAll('[class*="loading" i], [class*="typing" i], [class*="streaming" i], [class*="cursor" i]')
+        ];
+        return markers.some((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0;
         });
@@ -1130,6 +1156,7 @@ ${body}` : body;
       if (!s) return true;
       if (s.length > 40) return false;
       if (/^(正在|请稍候|加载中)/.test(s)) return true;
+      if (/^(生成中|思考中|分析中|深度思考|处理中)[.…\s]*$/.test(s)) return true;
       return /^(thinking|searching|generating)[.…\s]*$/i.test(s);
     }
     async function waitFirstText({ baseline = "", timeoutMs = 8e3, excludeText = "", signal } = {}) {
@@ -1168,7 +1195,8 @@ ${body}` : body;
           lastChange = Date.now();
           continue;
         }
-        const need = text.length > 1500 ? Math.max(settleMs, 2e3) : settleMs;
+        const short = text.length < 40 && !text.includes("```");
+        const need = short ? Math.max(settleMs, 6e3) : text.length > 1500 ? Math.max(settleMs, 2e3) : settleMs;
         if (Date.now() - lastChange >= need && !isGenerating()) return text;
       }
       return last;
@@ -1183,9 +1211,9 @@ ${body}` : body;
       });
     }
     function hasRelayProtocol() {
-      return bubbleEls().some((el) => {
+      return bubbleEls().slice(-24).some((el) => {
         const t = textOf(el);
-        return isOwnMessage(t) && /本地 Agent 协议 v5/.test(t);
+        return isOwnMessage(t) && /【本地 Agent 协议 v5】/.test(t) && /可用工具/.test(t);
       });
     }
     function probe2() {
@@ -1655,7 +1683,8 @@ ${info.detail}` : info.detail;
     onDecision,
     onResetGrants,
     onRollback,
-    onToggleRaw
+    onToggleRaw,
+    onResume
   } = {}) {
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;";
@@ -1726,6 +1755,9 @@ ${info.detail}` : info.detail;
           <button class="primary" data-start>\u53D1\u9001\u5F53\u524D\u8F93\u5165</button>
           <button class="danger" data-stop>\u7D27\u6025\u505C\u6B62</button>
         </div>
+        <div class="row" data-resume-row style="display:none">
+          <button class="ok" data-resume>\u7EE7\u7EED\u4E0A\u4E00\u6B21\u4EFB\u52A1</button>
+        </div>
         <div class="row">
           <button data-probe>\u8BCA\u65AD</button>
           <button data-copy>\u590D\u5236\u8BCA\u65AD JSON</button>
@@ -1761,6 +1793,8 @@ ${info.detail}` : info.detail;
     const btnSess = root.querySelector("[data-allow-session]");
     const btnDeny = root.querySelector("[data-deny]");
     const btnUndo = root.querySelector("[data-undo]");
+    const resumeRow = root.querySelector("[data-resume-row]");
+    const btnResume = root.querySelector("[data-resume]");
     const chkRaw = root.querySelector("[data-raw]");
     let currentRiskMode = "full";
     let currentApproval = null;
@@ -1851,6 +1885,10 @@ full \u6A21\u5F0F\u4E0B\u5C06\u5141\u8BB8\u8BFB\u5199\uFF0C\u786E\u8BA4\u5207\u6
     });
     root.querySelector("[data-start]").addEventListener("click", () => onStart && onStart());
     root.querySelector("[data-stop]").addEventListener("click", () => onStop && onStop());
+    btnResume.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      if (onResume) onResume();
+    });
     root.querySelector("[data-probe]").addEventListener("click", () => onProbe && onProbe());
     root.querySelector("[data-copy]").addEventListener("click", () => onCopyProbe && onCopyProbe());
     root.querySelector("[data-selftest]").addEventListener("click", () => onSelfTest && onSelfTest());
@@ -1897,6 +1935,10 @@ full \u6A21\u5F0F\u4E0B\u5C06\u5141\u8BB8\u8BFB\u5199\uFF0C\u786E\u8BA4\u5207\u6
       lastSnapshotId = snapshotId || null;
       btnUndo.disabled = !lastSnapshotId;
     }
+    function setResumable(ok) {
+      resumeRow.style.display = ok ? "flex" : "none";
+      if (ok) card.classList.add("open");
+    }
     function setPendingApproval(item) {
       if (delayTimer) {
         clearTimeout(delayTimer);
@@ -1934,6 +1976,7 @@ full \u6A21\u5F0F\u4E0B\u5C06\u5141\u8BB8\u8BFB\u5199\uFF0C\u786E\u8BA4\u5207\u6
       setWorkspaces,
       setRiskMode,
       setLastSnapshot,
+      setResumable,
       setPendingApproval,
       getTail(n = 15) {
         return lines.slice(-n);
@@ -2044,7 +2087,15 @@ full \u6A21\u5F0F\u4E0B\u5C06\u5141\u8BB8\u8BFB\u5199\uFF0C\u786E\u8BA4\u5207\u6
   }
   function looksLikeRefusal(reply) {
     const t = String(reply || "");
-    return /没法|无法|不能|做不到|看不到|访问不到|读不到|没有权限|沙盒|sandbox|另一个环境|不在同一个环境/i.test(t);
+    return /没法|无法|不能|做不到|看不到|访问不到|读不到|没有权限|沙盒|sandbox|另一个环境|不在同一个环境|调不到|接不上|没接上|没回到|没有工具|不在我的工具|通道没|工具里没有/i.test(
+      t
+    );
+  }
+  function looksLikeAccessDenial(reply) {
+    const t = String(reply || "");
+    return /调不到|访问不到|读不到|看不到|没法(读取|访问|执行|运行|操作|连接)|无法(读取|访问|执行|运行|操作|连接)|没有权限|沙盒|sandbox|bridge|通道没|没有工具|不在我的工具|工具里没有|接不上|没接上|不在同一个环境|另一个环境/i.test(
+      t
+    );
   }
   function extractWindowsPath(text) {
     const m = /([A-Za-z]:[\\/][^\s"'，。；;、）)]*)/.exec(String(text || ""));
@@ -2170,8 +2221,30 @@ ${tree}
 \u53EF\u7528\u5DE5\u5177\uFF1A
 ${lines.join("\n")}`;
   }
-  function buildRelayCompactPrompt() {
-    return '\u3010\u672C\u5730 Agent \u534F\u8BAE v5 \xB7 \u63D0\u9192\u3011\u7EE7\u7EED\u7528 ```yuanbao {"tool":"...","arguments":{...}}``` \u64CD\u4F5C\u672C\u673A\u5DE5\u4F5C\u533A\uFF1B\u4EFB\u52A1\u5B8C\u6210\u5C31\u76F4\u63A5\u7528\u81EA\u7136\u8BED\u8A00\u603B\u7ED3\uFF0C\u4E0D\u8981\u518D\u8F93\u51FA\u5DE5\u5177\u5757\u3002';
+  function buildRelayCatalog(tools, workspaceMeta = {}) {
+    const ws = workspaceMeta?.activeWorkspace || "(\u672A\u9009\u5B9A\uFF0C\u53EF\u5728\u9762\u677F\u5207\u6362)";
+    const usable = (tools || []).filter((t) => !t.orchestrationOnly);
+    const lines = usable.map((t) => `- ${t.name}${t.description ? `\uFF1A${t.description}` : ""}`);
+    return `\u3010\u672C\u5730 Agent \u534F\u8BAE v5 \xB7 \u5DE5\u5177\u6E05\u5355\u3011
+\u5F53\u524D\u5DE5\u4F5C\u533A\uFF1A${ws}
+\u9700\u8981\u64CD\u4F5C\u672C\u673A\u65F6\uFF0C\u4E0D\u8981\u89E3\u91CA\u73AF\u5883\uFF0C\u76F4\u63A5\u8F93\u51FA\u4E00\u4E2A \`\`\`yuanbao \u4EE3\u7801\u5757\uFF0C\u5757\u5185\u53EA\u6709\u4E00\u4E2A JSON\uFF1A
+\`\`\`yuanbao
+{"tool":"\u5DE5\u5177\u540D","arguments":{...}}
+\`\`\`
+\u672C\u673A\u5DE5\u5177\u5DF2\u63A5\u901A\uFF08\u5171 ${usable.length} \u4E2A\uFF0C\u4E0D\u8981\u8BF4\u8BBF\u95EE\u4E0D\u5230\uFF09\uFF1A
+${lines.join("\n")}
+\u6267\u884C\u7ED3\u679C\u4F1A\u81EA\u52A8\u56DE\u586B\uFF1B\u4EFB\u52A1\u5B8C\u6210\u540E\u76F4\u63A5\u7528\u81EA\u7136\u8BED\u8A00\u603B\u7ED3\uFF0C\u4E0D\u8981\u518D\u8F93\u51FA\u5DE5\u5177\u5757\u3002`;
+  }
+  function chooseRelayPromptMode({ hasFullProtocol, lastFullAt = 0, now = Date.now(), ttlMs = 45 * 60 * 1e3 }) {
+    if (!hasFullProtocol) return "full";
+    if (!lastFullAt) return "full";
+    return now - lastFullAt > ttlMs ? "full" : "catalog";
+  }
+  function buildRelayRefusalNudge(toolNames = []) {
+    const picks = (toolNames.length ? toolNames : ["run_shell", "run_script", "read_file", "edit_file"]).slice(0, 6).join(" / ");
+    return `\u3010\u672C\u5730 Agent \u534F\u8BAE v5 \xB7 \u50AC\u529E\u3011\u4F60\u4E0A\u4E00\u6761\u8BF4\u8BBF\u95EE\u4E0D\u5230\u672C\u673A\uFF0C\u8FD9\u4E0D\u6210\u7ACB\uFF1A\u5DE5\u5177\u901A\u9053\u5C31\u5728\u672C\u4F1A\u8BDD\u91CC\uFF0C\u5DE5\u5177\u6E05\u5355\u4E5F\u5DF2\u7ECF\u7ED9\u8FC7\u4F60\u3002
+\u7ACB\u523B\u8F93\u51FA\u4E00\u4E2A \`\`\`yuanbao \u5757\u8C03\u7528\u5DE5\u5177\uFF08\u53EF\u7528\uFF1A${picks}\uFF09\uFF0C\u4E0D\u8981\u89E3\u91CA\u8FD0\u884C\u73AF\u5883\uFF0C\u4E5F\u4E0D\u8981\u8BA9\u7528\u6237\u624B\u52A8\u8DD1\u811A\u672C\u3002
+\u82E5\u4E0D\u786E\u5B9A\u5F53\u524D\u76EE\u5F55\uFF0C\u5148\u8C03\u7528 list_files({"path":"."})\u3002`;
   }
   function buildRelayNudge() {
     return '\u3010\u672C\u5730 Agent \u534F\u8BAE v5 \xB7 \u50AC\u529E\u3011\u4F60\u8FD8\u6CA1\u6709\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\u3002\u8BF7\u7ACB\u523B\u9488\u5BF9\u7528\u6237\u8BF7\u6C42\u8F93\u51FA\u4E00\u4E2A ```yuanbao \u5DE5\u5177\u5757\uFF0C\u4F8B\u5982 list_files \u67E5\u770B\u76EE\u5F55\uFF1B\u4E0D\u8981\u51ED\u8BB0\u5FC6\u56DE\u7B54\uFF0C\u4E5F\u4E0D\u8981\u95EE\u6211"\u8981\u4E0D\u8981\u6267\u884C"\u3002';
@@ -2182,6 +2255,11 @@ ${lines.join("\n")}`;
 
   // userscript/core/controller.js
   var BAD_PROTOCOL_NUDGE = '\u4F60\u4E0A\u4E00\u6761\u7684\u5DE5\u5177\u5757\u683C\u5F0F\u4E0D\u5408\u6CD5\u3002\u8BF7\u4E25\u683C\u4F7F\u7528\u534A\u89D2\u53CC\u62EC\u53F7\uFF1A[[TOOL]] {"name":"\u5DE5\u5177\u540D","args":{...}} [[/TOOL]]\uFF08\u4E0D\u8981\u7528\u5168\u89D2\u3010\u3010\u3011\u3011\u6216\u5355\u62EC\u53F7 [TOOL]\uFF09\u3002';
+  function isFatalBridgeError(error) {
+    if (!error) return false;
+    const s = `${error.code || ""} ${error.message || ""}`;
+    return /ECONNREFUSED|无法连接本地服务|UNAUTHORIZED|token 无效|HTTP 401|拒绝的 Origin/i.test(s);
+  }
   function withTimeout(promise, ms, label) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`${label}\u8D85\u65F6\uFF08${ms}ms\uFF09`)), ms);
@@ -2225,6 +2303,7 @@ ${lines.join("\n")}`;
     parseReply = null,
     formatFeedback = null,
     badProtocolNudge = "",
+    refusalNudgeText = "",
     maxConsecutiveErrors = 5
   }) {
     const cfg = { ...CONTROLLER_DEFAULTS, ...limits };
@@ -2282,6 +2361,7 @@ ${lines.join("\n")}`;
       let sameCount = 0;
       let badProtocolCount = 0;
       let nudgedForTool = false;
+      let nudgedForRefusal = false;
       let nudgeStage = 0;
       let consecutiveErrors = 0;
       for (; ; ) {
@@ -2308,18 +2388,26 @@ ${lines.join("\n")}`;
             }
             return { status: "bad_protocol", steps, answer: reply, protocolErrors: errors };
           }
-          if (steps === 0 && looksLikeLocalTask(taskText) && !looksLikeQuestion(reply)) {
-            if (!nudgedForTool) {
+          const refusal = looksLikeRefusal(reply);
+          const actionable = looksLikeLocalTask(taskText) || refusal;
+          if (actionable && !looksLikeQuestion(reply)) {
+            if (steps === 0 && !nudgedForTool) {
               nudgedForTool = true;
               nudgeStage = 1;
               onEvent({ type: "nudge_tool", stage: 1 });
               text = toolNudgeText || '\u3010\u672C\u5730\u5F00\u53D1\u4E0E\u7EC8\u7AEF Agent \u534F\u8BAE \xB7 \u50AC\u529E\u3011\u4F60\u8FD8\u6CA1\u6709\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\u3002\u8BF7\u7ACB\u523B\u6309\u534F\u8BAE\u8C03\u7528\u5DE5\u5177\uFF0C\u4F8B\u5982\u5148 list_files \u6216 grep_search\uFF1B\u4E0D\u8981\u51ED\u8BB0\u5FC6\u56DE\u7B54\uFF0C\u4E5F\u4E0D\u8981\u95EE\u6211"\u8981\u4E0D\u8981\u6267\u884C"\u3002';
               continue;
             }
-            if (nudgeStage === 1 && looksLikeRefusal(reply)) {
+            if (steps === 0 && nudgeStage === 1 && refusal) {
               nudgeStage = 2;
               onEvent({ type: "nudge_tool", stage: 2 });
               text = buildForcedCall(taskText, activeWorkspace);
+              continue;
+            }
+            if (!nudgedForRefusal && looksLikeAccessDenial(reply)) {
+              nudgedForRefusal = true;
+              onEvent({ type: "nudge_refusal", step: steps });
+              text = refusalNudgeText || buildForcedCall(taskText, activeWorkspace);
               continue;
             }
           }
@@ -2382,6 +2470,10 @@ ${lines.join("\n")}`;
             data: result.data
           });
           results.push(result);
+          if (!result.ok && isFatalBridgeError(result.error)) {
+            onEvent({ type: "bridge_down", step: steps, name: call.name, error: result.error });
+            return { status: "bridge_down", steps, error: result.error };
+          }
           if (consecutiveErrors >= maxConsecutiveErrors) {
             onEvent({ type: "tool_errors_limit", step: steps, count: consecutiveErrors, name: call.name });
             return { status: "tool_errors", steps, error: result.error };
@@ -2461,6 +2553,7 @@ ${reminder}`;
       }
     };
   }
+  var FAILURE_NOTE = '\u5355\u4E2A\u5DE5\u5177\u5931\u8D25\u4E0D\u4EE3\u8868\u672C\u673A\u901A\u9053\u65AD\u5F00\uFF0C\u5DE5\u5177\u4ECD\u7136\u53EF\u7528\uFF0C\u4E0D\u8981\u8BF4"\u8BBF\u95EE\u4E0D\u5230\u672C\u673A"\uFF1B\u8BF7\u6309 code/hint \u4FEE\u6B63\u53C2\u6570\u540E\u91CD\u8BD5\u3002';
   function previewOf(text, headChars = 1200, tailChars = 400) {
     if (text.length <= headChars + tailChars) return text;
     return `${text.slice(0, headChars)}
@@ -2478,7 +2571,8 @@ ${text.slice(-tailChars)}`;
         const lines = [`- code: ${e.code || "INTERNAL"}`, `- message: ${e.message || "\u672A\u77E5\u9519\u8BEF"}`];
         if (e.hint) lines.push(`- hint: ${e.hint}`);
         return `${head}
-${lines.join("\n")}`;
+${lines.join("\n")}
+- note: ${FAILURE_NOTE}`;
       }
       let json = wireStringify(r.data === void 0 ? null : r.data);
       if (scriptFailed) {
@@ -2492,6 +2586,7 @@ ${lines.join("\n")}`;
         ];
         if (e.hint) lines.push(`- hint: ${e.hint}`);
         if (d.stderr) lines.push(`- stderr: ${String(d.stderr).slice(-1200)}`);
+        lines.push(`- note: ${FAILURE_NOTE}`);
         return `${head}
 ${lines.join("\n")}
 \`\`\`json
@@ -2536,13 +2631,14 @@ ${json}
     }
     return createController({
       ...rest,
-      // 由 formatRelayFeedback 统一做消息预算与 spool，避免 fitResults 先截断成半截 JSON。
-      limits: { ...rest.limits || {}, maxResultCharsPerMessage: 2e5 },
+      // relay 每轮只回填一个块，40 步足够跑完一次真实改造；仍可被调用方覆盖。
+      limits: { maxStepsPerRun: 40, ...rest.limits || {}, maxResultCharsPerMessage: 2e5 },
       toolNames,
       parseReply: (text) => parseRelayReply(text, { allowedNames: toolNames }),
       formatFeedback: (results) => formatRelayFeedback(results, { spool }),
       exec: relayExec,
-      badProtocolNudge: RELAY_BAD_PROTOCOL_NUDGE
+      badProtocolNudge: RELAY_BAD_PROTOCOL_NUDGE,
+      refusalNudgeText: rest.refusalNudgeText || buildRelayRefusalNudge(toolNames)
     });
   }
 
@@ -2570,7 +2666,7 @@ ${json}
   };
   var PORT = Number(GM.getValue("yba_port", 8765)) || 8765;
   var BASE = `http://127.0.0.1:${PORT}`;
-  var token = GM.getValue("yba_persist_token", false) ? GM.getValue("yba_token", "") || "" : "";
+  var token = GM.getValue("yba_persist_token", true) ? GM.getValue("yba_token", "") || "" : "";
   var VERSION = typeof GM_info !== "undefined" && GM_info.script ? GM_info.script.version : "dev";
   try {
     document.documentElement.dataset.ybaLoaded = "1";
@@ -2584,6 +2680,8 @@ ${json}
   var lastSend = null;
   var lastSelfTest = null;
   var captureProven = null;
+  var lastFullProtocolAt = 0;
+  var resumableRun = null;
   var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
   function normalizeEngine(v) {
     if (v === "runtime" || v === "legacy") return v;
@@ -2698,58 +2796,64 @@ ${json}
   }
   async function sendAndWait(text, { signal } = {}) {
     capture.begin();
-    const info = await dom.sendMessage(text);
-    lastSend = { at: Date.now(), ...info };
-    log(
-      `\u5DF2\u63D0\u4EA4\uFF1A\u6C14\u6CE1 ${info.n0}\u2192${info.bubblesNow}\uFF0C\u65B9\u5F0F ${info.attempts.join(">")}\uFF0C\u8F93\u5165\u6846${info.cleared ? "\u5DF2\u6E05\u7A7A" : "\u672A\u6E05\u7A7A"}${info.enabled ? "" : "\uFF08\u53D1\u9001\u952E\u66FE\u4E3A\u7981\u7528\u6001\uFF09"}`
-    );
-    if (!info.readBackOk) log("\u26A0 \u8F93\u5165\u6846\u8BFB\u56DE\u4E0E\u53D1\u9001\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF08\u53EF\u80FD\u88AB\u9875\u9762\u622A\u65AD/\u6539\u5199\uFF09");
-    if (!info.sent) {
-      capture.disarm();
-      throw new Error("\u6D88\u606F\u6CA1\u6709\u53D1\u51FA\u53BB\uFF1A\u9875\u9762\u672A\u65B0\u589E\u6C14\u6CE1\u3002\u8BF7\u5148\u70B9\u9762\u677F\u300C\u53D1\u9001\u81EA\u68C0\u300D\u786E\u8BA4\u9875\u9762\u53EF\u53D1\u9001");
-    }
-    const waitMs = captureWaitMs(captureProven);
-    let outcome = "none";
-    if (waitMs > 0) {
-      outcome = await Promise.race([
-        capture.waitFirstChunk(waitMs, { signal }).then((ok) => ok ? "capture" : "none"),
-        dom.waitFirstText({ baseline: info.baseline, timeoutMs: waitMs, excludeText: text, signal }).then((ok) => ok ? "dom" : "none")
-      ]);
-    } else {
-      log("\u5DF2\u77E5\u6293\u6D41\u4E0D\u53EF\u7528\uFF0C\u76F4\u63A5\u8D70 DOM \u901A\u9053");
-    }
-    captureProven = nextCaptureProven(captureProven, outcome);
-    if (outcome === "capture") {
-      log(`\u901A\u9053 A(${capture.state.mode}) \u5F00\u59CB\u63A5\u6536`);
-      await capture.waitDone({ timeoutMs: 18e4, idleMs: 1500, signal });
+    try {
+      let info;
+      try {
+        info = await dom.sendMessage(text);
+      } catch (err) {
+        log(`\u53D1\u9001\u5931\u8D25\uFF1A${err.message}`);
+        throw err;
+      }
+      lastSend = { at: Date.now(), ...info };
+      log(
+        `\u5DF2\u63D0\u4EA4\uFF1A\u6C14\u6CE1 ${info.n0}\u2192${info.bubblesNow}\uFF0C\u65B9\u5F0F ${info.attempts.join(">")}\uFF0C\u8F93\u5165\u6846${info.cleared ? "\u5DF2\u6E05\u7A7A" : "\u672A\u6E05\u7A7A"}${info.enabled ? "" : "\uFF08\u53D1\u9001\u952E\u66FE\u4E3A\u7981\u7528\u6001\uFF09"}`
+      );
+      if (!info.readBackOk) log("\u26A0 \u8F93\u5165\u6846\u8BFB\u56DE\u4E0E\u53D1\u9001\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF08\u53EF\u80FD\u88AB\u9875\u9762\u622A\u65AD/\u6539\u5199\uFF09");
+      if (!info.sent) {
+        throw new Error("\u6D88\u606F\u6CA1\u6709\u53D1\u51FA\u53BB\uFF1A\u9875\u9762\u672A\u65B0\u589E\u6C14\u6CE1\u3002\u8BF7\u5148\u70B9\u9762\u677F\u300C\u53D1\u9001\u81EA\u68C0\u300D\u786E\u8BA4\u9875\u9762\u53EF\u53D1\u9001");
+      }
+      const waitMs = captureWaitMs(captureProven);
+      let outcome = "none";
+      if (waitMs > 0) {
+        outcome = await Promise.race([
+          capture.waitFirstChunk(waitMs, { signal }).then((ok) => ok ? "capture" : "none"),
+          dom.waitFirstText({ baseline: info.baseline, timeoutMs: waitMs, excludeText: text, signal }).then((ok) => ok ? "dom" : "none")
+        ]);
+      } else {
+        log("\u5DF2\u77E5\u6293\u6D41\u4E0D\u53EF\u7528\uFF0C\u76F4\u63A5\u8D70 DOM \u901A\u9053");
+      }
+      captureProven = nextCaptureProven(captureProven, outcome);
+      if (outcome === "capture") {
+        log(`\u901A\u9053 A(${capture.state.mode}) \u5F00\u59CB\u63A5\u6536`);
+        await capture.waitDone({ timeoutMs: 18e4, idleMs: 1500, signal });
+        if (signal?.aborted) {
+          dom.pressStop();
+          throw Object.assign(new Error("\u5DF2\u505C\u6B62"), { code: "ABORTED" });
+        }
+        const reply2 = capture.state.buffer;
+        const chars = capture.state.chars;
+        log(`\u901A\u9053 A \u6536\u5230 ${chars} \u5B57`);
+        if (!reply2.trim()) throw new Error("\u901A\u9053 A \u6293\u5230\u4E86\u6D41\u4F46\u5185\u5BB9\u4E3A\u7A7A");
+        cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
+        return reply2;
+      }
+      if (outcome === "dom") log("DOM \u5DF2\u51FA\u5B57\uFF0C\u76F4\u63A5\u8D70 DOM \u901A\u9053");
+      else log("\u901A\u9053 A \u65E0\u6570\u636E\uFF0C\u6539\u7528 DOM \u901A\u9053");
+      const reply = await dom.waitForReply({ baseline: info.baseline, timeoutMs: 18e4, excludeText: text, signal });
       if (signal?.aborted) {
-        capture.disarm();
         dom.pressStop();
         throw Object.assign(new Error("\u5DF2\u505C\u6B62"), { code: "ABORTED" });
       }
-      const reply2 = capture.state.buffer;
-      const chars = capture.state.chars;
-      capture.disarm();
-      log(`\u901A\u9053 A \u6536\u5230 ${chars} \u5B57`);
-      if (!reply2.trim()) throw new Error("\u901A\u9053 A \u6293\u5230\u4E86\u6D41\u4F46\u5185\u5BB9\u4E3A\u7A7A");
+      if (!reply.trim()) {
+        log(`DOM \u8BCA\u65AD\uFF1A${JSON.stringify(dom.bubbleDiagnostics(3))}`);
+        throw new Error("\u672A\u68C0\u6D4B\u5230\u56DE\u590D\uFF1ADOM \u901A\u9053\u5728 180s \u5185\u6CA1\u6709\u770B\u5230\u65B0\u5185\u5BB9");
+      }
+      log(`DOM \u901A\u9053\u6536\u5230 ${reply.length} \u5B57`);
       cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
-      return reply2;
+      return reply;
+    } finally {
+      capture.disarm();
     }
-    if (outcome === "dom") log("DOM \u5DF2\u51FA\u5B57\uFF0C\u76F4\u63A5\u8D70 DOM \u901A\u9053");
-    else log("\u901A\u9053 A \u65E0\u6570\u636E\uFF0C\u6539\u7528 DOM \u901A\u9053");
-    const reply = await dom.waitForReply({ baseline: info.baseline, timeoutMs: 18e4, excludeText: text, signal });
-    capture.disarm();
-    if (signal?.aborted) {
-      dom.pressStop();
-      throw Object.assign(new Error("\u5DF2\u505C\u6B62"), { code: "ABORTED" });
-    }
-    if (!reply.trim()) {
-      log(`DOM \u8BCA\u65AD\uFF1A${JSON.stringify(dom.bubbleDiagnostics(3))}`);
-      throw new Error("\u672A\u68C0\u6D4B\u5230\u56DE\u590D\uFF1ADOM \u901A\u9053\u5728 180s \u5185\u6CA1\u6709\u770B\u5230\u65B0\u5185\u5BB9");
-    }
-    log(`DOM \u901A\u9053\u6536\u5230 ${reply.length} \u5B57`);
-    cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
-    return reply;
   }
   function conversationKey() {
     return location.pathname || "/";
@@ -3155,12 +3259,31 @@ ${json}
       await startRuntime(request);
       return;
     }
+    try {
+      const h = await transport.health();
+      if (h.status === 401) {
+        log("\u672C\u5730\u670D\u52A1\u672A\u6388\u6743\uFF08401\uFF09\uFF1Atoken \u5931\u6548\u6216\u670D\u52A1\u91CD\u542F\u8FC7\uFF0C\u8BF7\u5728\u9762\u677F\u91CD\u65B0\u7C98\u8D34 token");
+        status("\u672A\u6388\u6743", false);
+        return;
+      }
+      if (h.status !== 200) {
+        log(`\u672C\u5730\u670D\u52A1\u5F02\u5E38\uFF08HTTP ${h.status}\uFF09\uFF1A\u8BF7\u786E\u8BA4 npm start \u4ECD\u5728\u8FD0\u884C`);
+        status("\u672C\u5730\u670D\u52A1\u5F02\u5E38", false);
+        return;
+      }
+    } catch (err) {
+      log(`\u672C\u5730\u670D\u52A1\u4E0D\u53EF\u7528\uFF1A${err.message}\uFF1B\u8BF7\u786E\u8BA4 npm start \u4ECD\u5728\u8FD0\u884C\u3001\u7AEF\u53E3\u672A\u53D8`);
+      status("\u672C\u5730\u670D\u52A1\u672A\u542F\u52A8", false);
+      return;
+    }
     if (!acquireLock()) {
       log("\u53E6\u4E00\u4E2A\u6807\u7B7E\u9875\u6B63\u5728\u8FD0\u884C Agent\uFF0C\u672C\u9875\u5DF2\u5FFD\u7565");
       return;
     }
     running = true;
     status("\u8FD0\u884C\u4E2D", true);
+    resumableRun = null;
+    panel && panel.setResumable(false);
     scriptStepSeen.clear();
     execSeen.clear();
     try {
@@ -3169,11 +3292,12 @@ ${json}
       const wsMeta = toolsMeta.workspace || {};
       const localIntent = looksLikeLocalTask(request);
       const relayMode = engine !== "legacy" && !opts.forceLegacy;
-      const promptMode = relayMode ? dom.hasRelayProtocol() ? "compact" : "full" : choosePromptMode({ hasFullProtocol: dom.hasFullProtocol(), localIntent });
+      const promptMode = relayMode ? chooseRelayPromptMode({ hasFullProtocol: dom.hasRelayProtocol(), lastFullAt: lastFullProtocolAt }) : choosePromptMode({ hasFullProtocol: dom.hasFullProtocol(), localIntent });
       let head;
       let toolNudgeText;
       if (relayMode) {
-        head = promptMode === "full" ? buildRelayPrompt(tools, wsMeta) : buildRelayCompactPrompt();
+        head = promptMode === "full" ? buildRelayPrompt(tools, wsMeta) : buildRelayCatalog(tools, wsMeta);
+        if (promptMode === "full") lastFullProtocolAt = Date.now();
         toolNudgeText = buildRelayNudge();
       } else {
         head = promptMode === "full" ? buildProtocolPrompt(tools, wsMeta) : buildCompactPrompt();
@@ -3187,6 +3311,7 @@ ${json}
 ---
 \u7528\u6237\u8BF7\u6C42\uFF1A${request}`;
       const usableTools = relayMode ? tools.filter((t) => !t.orchestrationOnly) : tools;
+      const runTimeoutMin = Number(GM.getValue("yba_run_timeout_min", 0)) || 0;
       const common = {
         send: sendAndWait,
         exec: (call) => transport.exec(call),
@@ -3196,6 +3321,7 @@ ${json}
         activeWorkspace: wsMeta.activeWorkspace || "",
         toolNudgeText,
         toolNames: usableTools.map((t) => t.name),
+        limits: runTimeoutMin > 0 ? { runTimeoutMs: runTimeoutMin * 6e4 } : {},
         onEvent: (ev) => {
           if (ev.type === "tool") log(`\u2192 ${ev.name} ${JSON.stringify(ev.args).slice(0, 80)}`);
           else if (ev.type === "tool_result") {
@@ -3225,6 +3351,10 @@ ${json}
             if (steps.length) scriptStepSeen.set(ev.execId, steps.length);
           } else if (ev.type === "nudge_tool") {
             log("\u6A21\u578B\u53EA\u804A\u5929\u6CA1\u52A8\u624B\uFF0C\u5DF2\u50AC\u5B83\u8C03\u7528\u5DE5\u5177");
+          } else if (ev.type === "nudge_refusal") {
+            log("\u6A21\u578B\u58F0\u79F0\u8BBF\u95EE\u4E0D\u5230\u672C\u673A\uFF0C\u5DF2\u5F3A\u5236\u7EA0\u6B63\u4E00\u6B21\uFF08\u9644\u5DE5\u5177\u540D\uFF09");
+          } else if (ev.type === "bridge_down") {
+            log(`\u672C\u5730\u6865\u63A5\u4E0D\u53EF\u7528\uFF1A${ev.error?.message || ev.error?.code || "\u672A\u77E5"}\uFF08\u5DF2\u7ACB\u5373\u505C\u6B62\uFF09`);
           } else if (ev.type === "bad_protocol") {
             const codes = (ev.errors || []).map((e) => e.code).join(",");
             log(`\u534F\u8BAE\u89E3\u6790\u5931\u8D25\uFF08${codes || "BAD_PROTOCOL"}\uFF09\uFF1A${String(ev.text || "").slice(0, 120)}`);
@@ -3237,11 +3367,19 @@ ${json}
       const result = await controller.run(initial);
       log(`\u7ED3\u675F\uFF1A${result.status}\uFF0C${result.steps ?? 0} \u6B65`);
       if (result.status === "loop_detected") log("\u68C0\u6D4B\u5230\u91CD\u590D\u8C03\u7528\uFF0C\u5DF2\u4E2D\u6B62");
-      if (result.status === "max_steps") log("\u8FBE\u5230\u6700\u5927\u6B65\u6570\uFF0C\u5DF2\u4E2D\u6B62");
+      if (result.status === "max_steps") log("\u8FBE\u5230\u6700\u5927\u6B65\u6570\uFF0C\u5DF2\u4E2D\u6B62\uFF1B\u53EF\u70B9\u300C\u7EE7\u7EED\u4E0A\u4E00\u6B21\u4EFB\u52A1\u300D\u7EED\u8DD1");
+      if (result.status === "run_timeout") log("\u8FBE\u5230\u5355\u6B21\u8FD0\u884C\u65F6\u957F\u4E0A\u9650\uFF0C\u5DF2\u4E2D\u6B62\uFF1B\u53EF\u70B9\u300C\u7EE7\u7EED\u4E0A\u4E00\u6B21\u4EFB\u52A1\u300D\u7EED\u8DD1");
       if (result.status === "tool_errors") log(`\u5DE5\u5177\u8FDE\u7EED\u5931\u8D25\u5DF2\u7194\u65AD\uFF1A${result.error?.code || ""}`);
+      if (result.status === "no_reply") log(`\u7B49\u5F85\u56DE\u590D\u5931\u8D25\uFF1A${result.error || "\u8D85\u65F6"}`);
+      if (result.status === "bridge_down") {
+        log(`\u672C\u5730\u6865\u63A5\u4E0D\u53EF\u7528\uFF1A${result.error?.message || ""}\uFF1B\u4FEE\u590D npm start / token \u540E\u70B9\u300C\u7EE7\u7EED\u4E0A\u4E00\u6B21\u4EFB\u52A1\u300D`);
+      }
+      const resumable = ["max_steps", "run_timeout", "tool_errors", "bridge_down"].includes(result.status);
+      resumableRun = resumable ? request : null;
+      panel && panel.setResumable(resumable);
       panel && panel.setPendingApproval(null);
       cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
-      status("\u5F85\u547D", true);
+      status(resumable ? "\u9700\u7EE7\u7EED" : "\u5F85\u547D", resumable ? void 0 : true);
     } catch (err) {
       log(`\u9519\u8BEF\uFF1A${err.message}`);
       status("\u51FA\u9519", false);
@@ -3265,6 +3403,21 @@ ${json}
     running = false;
     status("\u5DF2\u505C\u6B62", true);
     log("\u5DF2\u505C\u6B62");
+  }
+  function resumeLastRun() {
+    if (running) {
+      log("\u6B63\u5728\u8FD0\u884C\uFF0C\u5FFD\u7565\u7EE7\u7EED");
+      return;
+    }
+    const req = resumableRun;
+    if (!req) {
+      log("\u6CA1\u6709\u53EF\u7EE7\u7EED\u7684\u4EFB\u52A1");
+      return;
+    }
+    resumableRun = null;
+    panel && panel.setResumable(false);
+    log("\u7EE7\u7EED\u4E0A\u4E00\u6B21\u4EFB\u52A1\uFF08\u91CD\u65B0\u6CE8\u5165\u534F\u8BAE\u4E0E\u5DE5\u5177\u6E05\u5355\uFF09");
+    startAgent(req);
   }
   async function selfTest() {
     if (running) {
@@ -3327,7 +3480,7 @@ ${json}
       lastSseChunks: capture.state.chunks,
       lastSseChars: capture.state.chars,
       recentRequests: capture.state.recent.slice(-20),
-      recentLogs: panel ? panel.getTail(12) : [],
+      recentLogs: panel ? panel.getTail(40) : [],
       lastSend,
       lastSelfTest,
       lastBubbles: dom.bubbleDiagnostics(3),
@@ -3364,10 +3517,10 @@ ${json}
   }
   function saveToken(v) {
     token = v;
-    if (GM.getValue("yba_persist_token", false)) GM.setValue("yba_token", v);
+    if (GM.getValue("yba_persist_token", true)) GM.setValue("yba_token", v);
     transport.setToken(v);
     if (panel) panel.clearTokenInput();
-    log(GM.getValue("yba_persist_token", false) ? "token \u5DF2\u4FDD\u5B58\uFF08\u5DF2\u6301\u4E45\u5316\uFF09" : "token \u5DF2\u4FDD\u5B58\uFF08\u4EC5\u672C\u6B21\u4F1A\u8BDD\uFF09");
+    log(GM.getValue("yba_persist_token", true) ? "token \u5DF2\u4FDD\u5B58\uFF08\u5DF2\u6301\u4E45\u5316\uFF09" : "token \u5DF2\u4FDD\u5B58\uFF08\u4EC5\u672C\u6B21\u4F1A\u8BDD\uFF09");
     refreshBridgeState();
     if (engine === "runtime") {
       driverAttachAttempts = 0;
@@ -3386,7 +3539,7 @@ ${json}
     }
   }
   function togglePersist() {
-    const next = !GM.getValue("yba_persist_token", false);
+    const next = !GM.getValue("yba_persist_token", true);
     GM.setValue("yba_persist_token", next);
     if (next) GM.setValue("yba_token", token);
     else GM.setValue("yba_token", "");
@@ -3401,6 +3554,19 @@ ${json}
     } catch {
       console.info(`[yba] ${tip}`);
     }
+  }
+  function setRunTimeout() {
+    const cur = Number(GM.getValue("yba_run_timeout_min", 0)) || 0;
+    let v;
+    try {
+      v = prompt("\u5355\u6B21\u8FD0\u884C\u8D85\u65F6\uFF08\u5206\u949F\uFF0C\u7559\u7A7A\u6216 0 \u7528\u9ED8\u8BA4 20\uFF09\uFF1A", cur ? String(cur) : "");
+    } catch {
+      return;
+    }
+    if (v === null) return;
+    const n = Math.max(0, Math.min(600, Number(v) || 0));
+    GM.setValue("yba_run_timeout_min", n);
+    log(n ? `\u5355\u6B21\u8FD0\u884C\u8D85\u65F6\u8BBE\u4E3A ${n} \u5206\u949F` : "\u5355\u6B21\u8FD0\u884C\u8D85\u65F6\u6062\u590D\u9ED8\u8BA4 20 \u5206\u949F");
   }
   function cycleAgentMode() {
     agentMode = agentMode === "auto" ? "always" : agentMode === "always" ? "off" : "auto";
@@ -3479,6 +3645,7 @@ ${json}
       panel = createPanel({
         onStart: startAgent,
         onStop: stopAgent,
+        onResume: resumeLastRun,
         onProbe: probe,
         onCopyProbe: copyProbe,
         onSelfTest: selfTest,
@@ -3546,6 +3713,7 @@ ${json}
       GM.menu && GM.menu("\u5143\u5B9D\u672C\u5730 Agent\uFF1A\u5207\u6362\u8C03\u8BD5\u6A21\u5F0F\uFF08\u5237\u65B0\u751F\u6548\uFF09", toggleDebug);
       GM.menu && GM.menu("\u5143\u5B9D\u672C\u5730 Agent\uFF1A\u5207\u6362\u53D1\u9001\u63A5\u7BA1\u6A21\u5F0F", cycleAgentMode);
       GM.menu && GM.menu("\u5143\u5B9D\u672C\u5730 Agent\uFF1A\u5207\u6362\u5F15\u64CE\uFF08relay/runtime/legacy\uFF09", cycleEngine);
+      GM.menu && GM.menu("\u5143\u5B9D\u672C\u5730 Agent\uFF1A\u8BBE\u7F6E\u5355\u6B21\u8FD0\u884C\u8D85\u65F6\uFF08\u5206\u949F\uFF09", setRunTimeout);
       GM.menu && GM.menu("\u5143\u5B9D\u672C\u5730 Agent\uFF1A\u8BBE\u7F6E\u6D41\u5F0F\u63A5\u53E3\u5339\u914D\u6B63\u5219", setCapturePattern);
       refreshBridgeState();
       if (engine === "runtime") attachDriver();

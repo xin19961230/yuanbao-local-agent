@@ -22,7 +22,17 @@ export function looksLikeQuestion(reply) {
 /** 模型在拿"我访问不到/我在沙盒里"当借口。 */
 export function looksLikeRefusal(reply) {
   const t = String(reply || '');
-  return /没法|无法|不能|做不到|看不到|访问不到|读不到|没有权限|沙盒|sandbox|另一个环境|不在同一个环境/i.test(t);
+  return /没法|无法|不能|做不到|看不到|访问不到|读不到|没有权限|沙盒|sandbox|另一个环境|不在同一个环境|调不到|接不上|没接上|没回到|没有工具|不在我的工具|通道没|工具里没有/i.test(
+    t,
+  );
+}
+
+/** 更窄的"访问不到本机"判定：用于任务中途纠偏，避免把正常总结（如"测试不能通过"）当成拒绝。 */
+export function looksLikeAccessDenial(reply) {
+  const t = String(reply || '');
+  return /调不到|访问不到|读不到|看不到|没法(读取|访问|执行|运行|操作|连接)|无法(读取|访问|执行|运行|操作|连接)|没有权限|沙盒|sandbox|bridge|通道没|没有工具|不在我的工具|工具里没有|接不上|没接上|不在同一个环境|另一个环境/i.test(
+    t,
+  );
 }
 
 /** 从用户话里抠出第一个 Windows 路径。 */

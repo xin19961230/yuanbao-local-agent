@@ -48,6 +48,22 @@ console.log(r.content.trim());
   }
 });
 
+test('run_script：cwd 即工作区，结果回带 workspace 便于模型核对路径', async () => {
+  const s = await startTestServer({ overrides: { risk: { mode: 'full' } } });
+  try {
+    const result = await runScript(s, 'console.log(process.cwd());');
+    assert.equal(result.status, 'ok', JSON.stringify(result));
+    assert.equal(result.data.exitCode, 0, JSON.stringify(result.data));
+    const stdoutCwd = result.data.stdout.trim();
+    const real = (p) => fs.realpathSync.native(p).toLowerCase();
+    assert.equal(real(stdoutCwd), real(s.root));
+    assert.equal(real(String(result.data.workspace)), real(s.root));
+    assert.equal(real(String(result.data.cwd)), real(stdoutCwd));
+  } finally {
+    await s.close();
+  }
+});
+
 test('run_script：超时杀进程树并返回 SCRIPT_TIMEOUT，临时脚本清理', async () => {
   const s = await startTestServer({ overrides: { risk: { mode: 'full' } } });
   try {

@@ -10,7 +10,16 @@ import { killTreeSync } from './shell.js';
 const MAX_OUT_BYTES = 64 * 1024;
 const STEP_LIMIT = 100;
 const DONE_TTL_MS = 5 * 60 * 1000;
-const RUN_DIR = path.join(os.tmpdir(), 'yba-script-runs');
+// Windows 的 os.tmpdir() 常是 8.3 短路径（C:\Users\WUMING~1\...），会被模型误认成"路径被重映射"。
+// 这里先取真实长路径，让脚本栈里的临时脚本路径保持正常。
+function realDir(p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
+}
+const RUN_DIR = path.join(realDir(os.tmpdir()), 'yba-script-runs');
 
 function capText(text, max = MAX_OUT_BYTES) {
   const s = String(text || '');
@@ -198,6 +207,7 @@ export function createScriptRunner({ cfg, now = Date.now } = {}) {
         steps: job.steps.slice(-STEP_LIMIT),
         script_sha256: job.sha,
         cwd: job.cwd,
+        workspace: job.workspace,
         exec_id: job.execId,
       };
       if (!data.ok) {
@@ -206,7 +216,10 @@ export function createScriptRunner({ cfg, now = Date.now } = {}) {
           message: job.timedOut
             ? `脚本超过 ${job.timeoutMs}ms 未完成，进程树已终止`
             : cleanTraceback(stderr, exitCode),
-          hint: '用 console.log 输出中间变量；用 yba.call 调 list_files/grep_search 确认路径与 API',
+          hint:
+            '用 console.log 输出中间变量；用 yba.call 调 list_files/grep_search 确认路径与 API。' +
+            '若 stderr 含 ENOENT：脚本内相对路径以 cwd 为基准，不要用 __dirname（那是临时目录）；' +
+            '若文件刚被改名/删除，先用 list_files 重新定位。这是脚本自身路径问题，不代表本机通道断开。',
         };
       }
       job.result = { status: 'ok', data };

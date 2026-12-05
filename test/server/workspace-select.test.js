@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { saveConfig } from '../../bridge/config.js';
+import { buildBrowseScript, decodePowerShellPath } from '../../bridge/workspace.js';
 import { startTestServer } from '../helpers/server.js';
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yba-ws-home-'));
@@ -127,4 +128,15 @@ test('workspace：无 GUI 时 browse 返回 BROWSE_UNAVAILABLE', async () => {
     delete process.env.YBA_DISABLE_GUI;
     await s.close();
   }
+});
+
+test('workspace：选择器路径用 base64(UTF-16LE) 回传，中文目录不解码成乱码', () => {
+  const script = buildBrowseScript();
+  assert.match(script, /ToBase64String/);
+  assert.match(script, /Encoding\]::Unicode/);
+  const winPath = 'E:\\资料\\项目 2026';
+  assert.equal(decodePowerShellPath(Buffer.from(winPath, 'utf16le').toString('base64')), winPath);
+  // 旧版脚本直接输出裸路径时仍兼容
+  assert.equal(decodePowerShellPath('E:\\资料\\项目'), 'E:\\资料\\项目');
+  assert.equal(decodePowerShellPath('  '), '');
 });

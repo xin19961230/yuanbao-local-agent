@@ -3,10 +3,17 @@ import { CONTROLLER_DEFAULTS, PROTOCOL_VERSION } from './constants.js';
 import { parseToolCalls, formatToolResults } from './protocol.js';
 import { fitResults } from './result-format.js';
 import { PROTOCOL_REMINDER, PROTOCOL_REMINDER_STRONG, buildForcedCall } from './prompt.js';
-import { looksLikeLocalTask, looksLikeQuestion, looksLikeRefusal } from './intent.js';
+import { looksLikeLocalTask, looksLikeQuestion, looksLikeRefusal, looksLikeAccessDenial } from './intent.js';
 
 const BAD_PROTOCOL_NUDGE =
   '你上一条的工具块格式不合法。请严格使用半角双括号：[[TOOL]] {"name":"工具名","args":{...}} [[/TOOL]]（不要用全角【【】】或单括号 [TOOL]）。';
+
+/** 本地桥接整体不可用（服务没起 / token 失效）：立即停止，不必耗 5 次重试。 */
+export function isFatalBridgeError(error) {
+  if (!error) return false;
+  const s = `${error.code || ''} ${error.message || ''}`;
+  return /ECONNREFUSED|无法连接本地服务|UNAUTHORIZED|token 无效|HTTP 401|拒绝的 Origin/i.test(s);
+}
 
 function withTimeout(promise, ms, label) {
   return new Promise((resolve, reject) => {
@@ -52,6 +59,7 @@ export function createController({
   parseReply = null,
   formatFeedback = null,
   badProtocolNudge = '',
+  refusalNudgeText = '',
   maxConsecutiveErrors = 5,
 }) {
   const cfg = { ...CONTROLLER_DEFAULTS, ...limits };
@@ -115,6 +123,7 @@ export function createController({
     let sameCount = 0;
     let badProtocolCount = 0;
     let nudgedForTool = false;
+    let nudgedForRefusal = false;
     let nudgeStage = 0;
     let consecutiveErrors = 0;
 
@@ -144,8 +153,10 @@ export function createController({
           }
           return { status: 'bad_protocol', steps, answer: reply, protocolErrors: errors };
         }
-        if (steps === 0 && looksLikeLocalTask(taskText) && !looksLikeQuestion(reply)) {
-          if (!nudgedForTool) {
+        const refusal = looksLikeRefusal(reply);
+        const actionable = looksLikeLocalTask(taskText) || refusal;
+        if (actionable && !looksLikeQuestion(reply)) {
+          if (steps === 0 && !nudgedForTool) {
             nudgedForTool = true;
             nudgeStage = 1;
             onEvent({ type: 'nudge_tool', stage: 1 });
@@ -155,10 +166,17 @@ export function createController({
                 '例如先 list_files 或 grep_search；不要凭记忆回答，也不要问我"要不要执行"。';
             continue;
           }
-          if (nudgeStage === 1 && looksLikeRefusal(reply)) {
+          if (steps === 0 && nudgeStage === 1 && refusal) {
             nudgeStage = 2;
             onEvent({ type: 'nudge_tool', stage: 2 });
             text = buildForcedCall(taskText, activeWorkspace);
+            continue;
+          }
+          // 已经动过手还说"调不到本机"：整个 run 只纠正一次，避免把完成后的总结反复打断。
+          if (!nudgedForRefusal && looksLikeAccessDenial(reply)) {
+            nudgedForRefusal = true;
+            onEvent({ type: 'nudge_refusal', step: steps });
+            text = refusalNudgeText || buildForcedCall(taskText, activeWorkspace);
             continue;
           }
         }
@@ -222,6 +240,10 @@ export function createController({
           data: result.data,
         });
         results.push(result);
+        if (!result.ok && isFatalBridgeError(result.error)) {
+          onEvent({ type: 'bridge_down', step: steps, name: call.name, error: result.error });
+          return { status: 'bridge_down', steps, error: result.error };
+        }
         if (consecutiveErrors >= maxConsecutiveErrors) {
           onEvent({ type: 'tool_errors_limit', step: steps, count: consecutiveErrors, name: call.name });
           return { status: 'tool_errors', steps, error: result.error };

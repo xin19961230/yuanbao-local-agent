@@ -1,7 +1,8 @@
 {
   "name": "yuanbao-local-agent",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Yuanbao web + local machine bridge: userscript relay agent (v5) + 127.0.0.1 tool service",
   "engines": {

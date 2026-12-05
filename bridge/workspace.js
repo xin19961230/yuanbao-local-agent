@@ -24,6 +24,44 @@ function pickInitialWorkspace(cfg, policy) {
   return '';
 }
 
+/**
+ * 文件夹选择器脚本：路径以 base64(UTF-16LE) 回传。
+ * Windows PowerShell 5.1 把 [Console]::Out 重定向到管道时用 OEM 代码页（中文机器为 GBK），
+ * Node 却按 UTF-8 解码，中文目录会变成乱码，随后 statSync 报"目录不存在"。
+ * base64 只含 ASCII，彻底绕开代码页。
+ */
+export function buildBrowseScript() {
+  return `
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = '选择元宝本地 Agent 工作区'
+$d.ShowNewFolderButton = $true
+$f = New-Object System.Windows.Forms.Form
+$f.TopMost = $true
+$f.ShowInTaskbar = $false
+$f.WindowState = 'Minimized'
+$f.Show()
+$r = $d.ShowDialog($f)
+$f.Close()
+if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
+  [Console]::Out.Write([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($d.SelectedPath)))
+}
+`;
+}
+
+/** 解码选择器输出；兼容旧版直接输出的裸路径。 */
+export function decodePowerShellPath(stdout) {
+  const raw = String(stdout || '').trim();
+  if (!raw) return '';
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(raw) && raw.length % 4 === 0) {
+    try {
+      const text = Buffer.from(raw, 'base64').toString('utf16le').replace(/\u0000+$/g, '').trim();
+      if (text) return text;
+    } catch {}
+  }
+  return raw;
+}
+
 export function createWorkspaceManager({ cfg, policy, onChange = () => {} } = {}) {
   let activeWorkspace = pickInitialWorkspace(cfg, policy);
   let workspaceEpoch = 1;

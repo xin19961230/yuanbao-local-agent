@@ -11,8 +11,9 @@ import {
   buildCompactPrompt,
   choosePromptMode,
   buildRelayPrompt,
-  buildRelayCompactPrompt,
+  buildRelayCatalog,
   buildRelayNudge,
+  chooseRelayPromptMode,
 } from './core/prompt.js';
 import { looksLikeLocalTask } from './core/intent.js';
 import { captureWaitMs, nextCaptureProven } from './core/channel.js';
@@ -29,7 +30,7 @@ const GM = {
 
 const PORT = Number(GM.getValue('yba_port', 8765)) || 8765;
 const BASE = `http://127.0.0.1:${PORT}`;
-let token = GM.getValue('yba_persist_token', false) ? GM.getValue('yba_token', '') || '' : '';
+let token = GM.getValue('yba_persist_token', true) ? GM.getValue('yba_token', '') || '' : '';
 
 const VERSION = typeof GM_info !== 'undefined' && GM_info.script ? GM_info.script.version : 'dev';
 try {
@@ -44,6 +45,8 @@ let running = false;
 let lastSend = null;
 let lastSelfTest = null;
 let captureProven = null;
+let lastFullProtocolAt = 0;
+let resumableRun = null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function normalizeEngine(v) {
@@ -171,63 +174,69 @@ async function handleRollback(snapshotId) {
 
 async function sendAndWait(text, { signal } = {}) {
   capture.begin();
-  const info = await dom.sendMessage(text);
-  lastSend = { at: Date.now(), ...info };
-  log(
-    `已提交：气泡 ${info.n0}→${info.bubblesNow}，方式 ${info.attempts.join('>')}，输入框${
-      info.cleared ? '已清空' : '未清空'
-    }${info.enabled ? '' : '（发送键曾为禁用态）'}`,
-  );
-  if (!info.readBackOk) log('⚠ 输入框读回与发送内容不一致（可能被页面截断/改写）');
-  if (!info.sent) {
-    capture.disarm();
-    throw new Error('消息没有发出去：页面未新增气泡。请先点面板「发送自检」确认页面可发送');
-  }
+  try {
+    let info;
+    try {
+      info = await dom.sendMessage(text);
+    } catch (err) {
+      log(`发送失败：${err.message}`);
+      throw err;
+    }
+    lastSend = { at: Date.now(), ...info };
+    log(
+      `已提交：气泡 ${info.n0}→${info.bubblesNow}，方式 ${info.attempts.join('>')}，输入框${
+        info.cleared ? '已清空' : '未清空'
+      }${info.enabled ? '' : '（发送键曾为禁用态）'}`,
+    );
+    if (!info.readBackOk) log('⚠ 输入框读回与发送内容不一致（可能被页面截断/改写）');
+    if (!info.sent) {
+      throw new Error('消息没有发出去：页面未新增气泡。请先点面板「发送自检」确认页面可发送');
+    }
 
-  const waitMs = captureWaitMs(captureProven);
-  let outcome = 'none';
-  if (waitMs > 0) {
-    outcome = await Promise.race([
-      capture.waitFirstChunk(waitMs, { signal }).then((ok) => (ok ? 'capture' : 'none')),
-      dom.waitFirstText({ baseline: info.baseline, timeoutMs: waitMs, excludeText: text, signal }).then((ok) => (ok ? 'dom' : 'none')),
-    ]);
-  } else {
-    log('已知抓流不可用，直接走 DOM 通道');
-  }
-  captureProven = nextCaptureProven(captureProven, outcome);
+    const waitMs = captureWaitMs(captureProven);
+    let outcome = 'none';
+    if (waitMs > 0) {
+      outcome = await Promise.race([
+        capture.waitFirstChunk(waitMs, { signal }).then((ok) => (ok ? 'capture' : 'none')),
+        dom.waitFirstText({ baseline: info.baseline, timeoutMs: waitMs, excludeText: text, signal }).then((ok) => (ok ? 'dom' : 'none')),
+      ]);
+    } else {
+      log('已知抓流不可用，直接走 DOM 通道');
+    }
+    captureProven = nextCaptureProven(captureProven, outcome);
 
-  if (outcome === 'capture') {
-    log(`通道 A(${capture.state.mode}) 开始接收`);
-    await capture.waitDone({ timeoutMs: 180000, idleMs: 1500, signal });
+    if (outcome === 'capture') {
+      log(`通道 A(${capture.state.mode}) 开始接收`);
+      await capture.waitDone({ timeoutMs: 180000, idleMs: 1500, signal });
+      if (signal?.aborted) {
+        dom.pressStop();
+        throw Object.assign(new Error('已停止'), { code: 'ABORTED' });
+      }
+      const reply = capture.state.buffer;
+      const chars = capture.state.chars;
+      log(`通道 A 收到 ${chars} 字`);
+      if (!reply.trim()) throw new Error('通道 A 抓到了流但内容为空');
+      cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
+      return reply;
+    }
+
+    if (outcome === 'dom') log('DOM 已出字，直接走 DOM 通道');
+    else log('通道 A 无数据，改用 DOM 通道');
+    const reply = await dom.waitForReply({ baseline: info.baseline, timeoutMs: 180000, excludeText: text, signal });
     if (signal?.aborted) {
-      capture.disarm();
       dom.pressStop();
       throw Object.assign(new Error('已停止'), { code: 'ABORTED' });
     }
-    const reply = capture.state.buffer;
-    const chars = capture.state.chars;
-    capture.disarm();
-    log(`通道 A 收到 ${chars} 字`);
-    if (!reply.trim()) throw new Error('通道 A 抓到了流但内容为空');
+    if (!reply.trim()) {
+      log(`DOM 诊断：${JSON.stringify(dom.bubbleDiagnostics(3))}`);
+      throw new Error('未检测到回复：DOM 通道在 180s 内没有看到新内容');
+    }
+    log(`DOM 通道收到 ${reply.length} 字`);
     cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
     return reply;
+  } finally {
+    capture.disarm();
   }
-
-  if (outcome === 'dom') log('DOM 已出字，直接走 DOM 通道');
-  else log('通道 A 无数据，改用 DOM 通道');
-  const reply = await dom.waitForReply({ baseline: info.baseline, timeoutMs: 180000, excludeText: text, signal });
-  capture.disarm();
-  if (signal?.aborted) {
-    dom.pressStop();
-    throw Object.assign(new Error('已停止'), { code: 'ABORTED' });
-  }
-  if (!reply.trim()) {
-    log(`DOM 诊断：${JSON.stringify(dom.bubbleDiagnostics(3))}`);
-    throw new Error('未检测到回复：DOM 通道在 180s 内没有看到新内容');
-  }
-  log(`DOM 通道收到 ${reply.length} 字`);
-  cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
-  return reply;
 }
 
 function conversationKey() {
@@ -642,6 +651,23 @@ async function startAgent(explicitText, opts = {}) {
     await startRuntime(request);
     return;
   }
+  try {
+    const h = await transport.health();
+    if (h.status === 401) {
+      log('本地服务未授权（401）：token 失效或服务重启过，请在面板重新粘贴 token');
+      status('未授权', false);
+      return;
+    }
+    if (h.status !== 200) {
+      log(`本地服务异常（HTTP ${h.status}）：请确认 npm start 仍在运行`);
+      status('本地服务异常', false);
+      return;
+    }
+  } catch (err) {
+    log(`本地服务不可用：${err.message}；请确认 npm start 仍在运行、端口未变`);
+    status('本地服务未启动', false);
+    return;
+  }
   if (!acquireLock()) {
     log('另一个标签页正在运行 Agent，本页已忽略');
     return;
@@ -649,6 +675,8 @@ async function startAgent(explicitText, opts = {}) {
 
   running = true;
   status('运行中', true);
+  resumableRun = null;
+  panel && panel.setResumable(false);
   scriptStepSeen.clear();
   execSeen.clear();
   try {
@@ -657,14 +685,16 @@ async function startAgent(explicitText, opts = {}) {
     const wsMeta = toolsMeta.workspace || {};
     const localIntent = looksLikeLocalTask(request);
     const relayMode = engine !== 'legacy' && !opts.forceLegacy;
-    // v5：当前对话还没有完整协议时一定注入，避免旧对话里的 [[TOOL]] 历史干扰。
+    // v5：full 只在"没注入过"或"超过 45 分钟"时用；其余每轮都带精简工具清单，
+    // 避免长对话上下文被截断后模型忘记 run_shell/git 存在。
     const promptMode = relayMode
-      ? (dom.hasRelayProtocol() ? 'compact' : 'full')
+      ? chooseRelayPromptMode({ hasFullProtocol: dom.hasRelayProtocol(), lastFullAt: lastFullProtocolAt })
       : choosePromptMode({ hasFullProtocol: dom.hasFullProtocol(), localIntent });
     let head;
     let toolNudgeText;
     if (relayMode) {
-      head = promptMode === 'full' ? buildRelayPrompt(tools, wsMeta) : buildRelayCompactPrompt();
+      head = promptMode === 'full' ? buildRelayPrompt(tools, wsMeta) : buildRelayCatalog(tools, wsMeta);
+      if (promptMode === 'full') lastFullProtocolAt = Date.now();
       toolNudgeText = buildRelayNudge();
     } else {
       head = promptMode === 'full' ? buildProtocolPrompt(tools, wsMeta) : buildCompactPrompt();
@@ -675,6 +705,7 @@ async function startAgent(explicitText, opts = {}) {
     }
     const initial = `${head}\n\n---\n用户请求：${request}`;
     const usableTools = relayMode ? tools.filter((t) => !t.orchestrationOnly) : tools;
+    const runTimeoutMin = Number(GM.getValue('yba_run_timeout_min', 0)) || 0;
 
     const common = {
       send: sendAndWait,
@@ -685,6 +716,7 @@ async function startAgent(explicitText, opts = {}) {
       activeWorkspace: wsMeta.activeWorkspace || '',
       toolNudgeText,
       toolNames: usableTools.map((t) => t.name),
+      limits: runTimeoutMin > 0 ? { runTimeoutMs: runTimeoutMin * 60000 } : {},
       onEvent: (ev) => {
         if (ev.type === 'tool') log(`→ ${ev.name} ${JSON.stringify(ev.args).slice(0, 80)}`);
         else if (ev.type === 'tool_result') {
@@ -714,6 +746,10 @@ async function startAgent(explicitText, opts = {}) {
           if (steps.length) scriptStepSeen.set(ev.execId, steps.length);
         } else if (ev.type === 'nudge_tool') {
           log('模型只聊天没动手，已催它调用工具');
+        } else if (ev.type === 'nudge_refusal') {
+          log('模型声称访问不到本机，已强制纠正一次（附工具名）');
+        } else if (ev.type === 'bridge_down') {
+          log(`本地桥接不可用：${ev.error?.message || ev.error?.code || '未知'}（已立即停止）`);
         } else if (ev.type === 'bad_protocol') {
           const codes = (ev.errors || []).map((e) => e.code).join(',');
           log(`协议解析失败（${codes || 'BAD_PROTOCOL'}）：${String(ev.text || '').slice(0, 120)}`);
@@ -726,11 +762,19 @@ async function startAgent(explicitText, opts = {}) {
     const result = await controller.run(initial);
     log(`结束：${result.status}，${result.steps ?? 0} 步`);
     if (result.status === 'loop_detected') log('检测到重复调用，已中止');
-    if (result.status === 'max_steps') log('达到最大步数，已中止');
+    if (result.status === 'max_steps') log('达到最大步数，已中止；可点「继续上一次任务」续跑');
+    if (result.status === 'run_timeout') log('达到单次运行时长上限，已中止；可点「继续上一次任务」续跑');
     if (result.status === 'tool_errors') log(`工具连续失败已熔断：${result.error?.code || ''}`);
+    if (result.status === 'no_reply') log(`等待回复失败：${result.error || '超时'}`);
+    if (result.status === 'bridge_down') {
+      log(`本地桥接不可用：${result.error?.message || ''}；修复 npm start / token 后点「继续上一次任务」`);
+    }
+    const resumable = ['max_steps', 'run_timeout', 'tool_errors', 'bridge_down'].includes(result.status);
+    resumableRun = resumable ? request : null;
+    panel && panel.setResumable(resumable);
     panel && panel.setPendingApproval(null);
     cardRenderer && setTimeout(() => cardRenderer.scan(), 120);
-    status('待命', true);
+    status(resumable ? '需继续' : '待命', resumable ? undefined : true);
   } catch (err) {
     log(`错误：${err.message}`);
     status('出错', false);
@@ -754,6 +798,22 @@ function stopAgent() {
   running = false;
   status('已停止', true);
   log('已停止');
+}
+
+function resumeLastRun() {
+  if (running) {
+    log('正在运行，忽略继续');
+    return;
+  }
+  const req = resumableRun;
+  if (!req) {
+    log('没有可继续的任务');
+    return;
+  }
+  resumableRun = null;
+  panel && panel.setResumable(false);
+  log('继续上一次任务（重新注入协议与工具清单）');
+  startAgent(req);
 }
 
 async function selfTest() {
@@ -819,7 +879,7 @@ async function probe() {
     lastSseChunks: capture.state.chunks,
     lastSseChars: capture.state.chars,
     recentRequests: capture.state.recent.slice(-20),
-    recentLogs: panel ? panel.getTail(12) : [],
+    recentLogs: panel ? panel.getTail(40) : [],
     lastSend,
     lastSelfTest,
     lastBubbles: dom.bubbleDiagnostics(3),
@@ -859,10 +919,10 @@ function stopDriver(reason) {
 
 function saveToken(v) {
   token = v;
-  if (GM.getValue('yba_persist_token', false)) GM.setValue('yba_token', v);
+  if (GM.getValue('yba_persist_token', true)) GM.setValue('yba_token', v);
   transport.setToken(v);
   if (panel) panel.clearTokenInput();
-  log(GM.getValue('yba_persist_token', false) ? 'token 已保存（已持久化）' : 'token 已保存（仅本次会话）');
+  log(GM.getValue('yba_persist_token', true) ? 'token 已保存（已持久化）' : 'token 已保存（仅本次会话）');
   refreshBridgeState();
   if (engine === 'runtime') {
     driverAttachAttempts = 0;
@@ -883,7 +943,7 @@ function cycleEngine() {
 }
 
 function togglePersist() {
-  const next = !GM.getValue('yba_persist_token', false);
+  const next = !GM.getValue('yba_persist_token', true);
   GM.setValue('yba_persist_token', next);
   if (next) GM.setValue('yba_token', token);
   else GM.setValue('yba_token', '');
@@ -895,6 +955,20 @@ function toggleDebug() {
   GM.setValue('yba_debug', next);
   const tip = `调试模式已${next ? '开启' : '关闭'}，刷新页面后生效。`;
   try { alert(`[元宝本地 Agent] ${tip}`); } catch { console.info(`[yba] ${tip}`); }
+}
+
+function setRunTimeout() {
+  const cur = Number(GM.getValue('yba_run_timeout_min', 0)) || 0;
+  let v;
+  try {
+    v = prompt('单次运行超时（分钟，留空或 0 用默认 20）：', cur ? String(cur) : '');
+  } catch {
+    return;
+  }
+  if (v === null) return;
+  const n = Math.max(0, Math.min(600, Number(v) || 0));
+  GM.setValue('yba_run_timeout_min', n);
+  log(n ? `单次运行超时设为 ${n} 分钟` : '单次运行超时恢复默认 20 分钟');
 }
 
 function cycleAgentMode() {
@@ -984,6 +1058,7 @@ function mount() {
     panel = createPanel({
       onStart: startAgent,
       onStop: stopAgent,
+      onResume: resumeLastRun,
       onProbe: probe,
       onCopyProbe: copyProbe,
       onSelfTest: selfTest,
@@ -1053,6 +1128,7 @@ function mount() {
     GM.menu && GM.menu('元宝本地 Agent：切换调试模式（刷新生效）', toggleDebug);
     GM.menu && GM.menu('元宝本地 Agent：切换发送接管模式', cycleAgentMode);
     GM.menu && GM.menu('元宝本地 Agent：切换引擎（relay/runtime/legacy）', cycleEngine);
+    GM.menu && GM.menu('元宝本地 Agent：设置单次运行超时（分钟）', setRunTimeout);
     GM.menu && GM.menu('元宝本地 Agent：设置流式接口匹配正则', setCapturePattern);
 
     refreshBridgeState();

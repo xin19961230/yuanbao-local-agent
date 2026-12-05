@@ -140,12 +140,41 @@ ${tree}
 ${lines.join('\n')}`;
 }
 
-/** v5 已经注入过完整协议时的极简提醒。 */
-export function buildRelayCompactPrompt() {
-  return (
-    '【本地 Agent 协议 v5 · 提醒】继续用 ```yuanbao {"tool":"...","arguments":{...}}``` 操作本机工作区；' +
-    '任务完成就直接用自然语言总结，不要再输出工具块。'
-  );
+/**
+ * v5 精简工具清单：每轮都注入。
+ * 长对话里元宝会截断早期上下文，只留一句"用 yuanbao 块"会让模型忘记 run_shell/git 存在，
+ * 于是声称"调不到本机"。清单只占几百字，但保证模型每轮都知道有哪些工具。
+ */
+export function buildRelayCatalog(tools, workspaceMeta = {}) {
+  const ws = workspaceMeta?.activeWorkspace || '(未选定，可在面板切换)';
+  const usable = (tools || []).filter((t) => !t.orchestrationOnly);
+  const lines = usable.map((t) => `- ${t.name}${t.description ? `：${t.description}` : ''}`);
+  return `【本地 Agent 协议 v5 · 工具清单】
+当前工作区：${ws}
+需要操作本机时，不要解释环境，直接输出一个 \`\`\`yuanbao 代码块，块内只有一个 JSON：
+\`\`\`yuanbao
+{"tool":"工具名","arguments":{...}}
+\`\`\`
+本机工具已接通（共 ${usable.length} 个，不要说访问不到）：
+${lines.join('\n')}
+执行结果会自动回填；任务完成后直接用自然语言总结，不要再输出工具块。`;
+}
+
+/** full 只在"从没注入过"或"距上次 full 超过 TTL"时用，其余用 catalog。 */
+export function chooseRelayPromptMode({ hasFullProtocol, lastFullAt = 0, now = Date.now(), ttlMs = 45 * 60 * 1000 }) {
+  if (!hasFullProtocol) return 'full';
+  if (!lastFullAt) return 'full';
+  return now - lastFullAt > ttlMs ? 'full' : 'catalog';
+}
+
+/** 模型声称"调不到本机"时的强制纠正：把工具名直接摆到它面前。 */
+export function buildRelayRefusalNudge(toolNames = []) {
+  const picks = (toolNames.length ? toolNames : ['run_shell', 'run_script', 'read_file', 'edit_file'])
+    .slice(0, 6)
+    .join(' / ');
+  return `【本地 Agent 协议 v5 · 催办】你上一条说访问不到本机，这不成立：工具通道就在本会话里，工具清单也已经给过你。
+立刻输出一个 \`\`\`yuanbao 块调用工具（可用：${picks}），不要解释运行环境，也不要让用户手动跑脚本。
+若不确定当前目录，先调用 list_files({"path":"."})。`;
 }
 
 export function buildRelayNudge() {

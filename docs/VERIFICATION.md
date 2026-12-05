@@ -34,7 +34,7 @@ node --test "test/**/*.test.js"
 $env:YBA_HOME="<临时目录>"
 node bridge/cli.js init
 node bridge/cli.js smoke
-# OK health / health 需要 token / 无 token 被拒 401 / tools 19 / list_files 正例 / guarded 越界被拒
+# OK health / health 需要 token / 无 token 被拒 401 / tools 20 / list_files 正例 / guarded 越界被拒
 # SMOKE PASS
 ```
 

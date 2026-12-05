@@ -158,7 +158,7 @@ npm start                         # 启动 Runtime + Dashboard
 npm start            # 启动 Runtime（Ctrl+C 回收子进程）
 npm run tools        # 打印 20 个工具元数据
 npm run workspaces   # 查看/增删收藏工作区
-npm run probe        # 自检：配置 / 依赖 / 工具数=15 / 权限模式
+npm run probe        # 自检：配置 / 依赖 / 工具数=20 / 权限模式
 npm run probe:page   # 探测线上元宝 DOM
 npm run smoke:page   # 构建产物注入线上页面冒烟（无需登录）
 npm run smoke:driver # 线上页面 Driver attach 到本机 Runtime 冒烟（无需登录）
@@ -218,7 +218,7 @@ npm run test:e2e     # mock 元宝页（严格 CSP + 真 Quill）
 ## 10. 目录结构
 
 ```text
-shared/                 纯逻辑（协议/意图），Node 与油猴共用
+shared/                 纯逻辑（协议/意图/常量），Node 与油猴共用
 bridge/
   agent/                Orchestrator / Driver Hub / Session Store / Context / Prompts
   tools/                20 个工具（含 run_script / apply_patch / git / web_fetch / memory / skill）
@@ -226,11 +226,13 @@ bridge/
   server.js             鉴权 + v3 API + Driver/Agent/Dashboard API
   exec.js               模式门 + 路径锁 + 风险分级 + 审批
 userscript/
-  core/                 协议/前言/控制器/意图（legacy 循环仍保留）
-  adapters/             DOM / 捕获 / 传输（含 Driver 方法）
-  driver/               预留 Driver 纯逻辑目录
+  core/                 协议/前言/控制器/意图/relay（v5 循环）
+  adapters/             DOM / 捕获 / 传输
   ui/                   Closed Shadow DOM 面板
-  entry.js              Driver 循环 + legacy 循环 + 面板装配
+  dist/                 构建产物（Tampermonkey 安装文件）
+  entry.js              入口：组装 core + adapters + ui
+scripts/                构建脚本
+tools/                  页面探测与冒烟脚本
 test/                   server / tools / risk / runtime / userscript / security / e2e
 docs/                   RFC-0001 / RFC-0002 / 评审报告 / VERIFICATION
 ```
